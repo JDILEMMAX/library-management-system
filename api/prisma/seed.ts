@@ -1,4 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Role } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
 
@@ -141,6 +142,46 @@ const books = [
   },
 ];
 
+const BCRYPT_ROUNDS = 12;
+
+const accounts = [
+  {
+    email: 'librarian@example.com',
+    name: 'Lena Librarian',
+    role: Role.LIBRARIAN,
+    passwordEnv: 'SEED_LIBRARIAN_PASSWORD',
+    devPassword: 'Librarian#2026',
+  },
+  {
+    email: 'patron@example.com',
+    name: 'Paul Patron',
+    role: Role.PATRON,
+    passwordEnv: 'SEED_PATRON_PASSWORD',
+    devPassword: 'Patron#2026',
+  },
+];
+
+// Known development passwords are only used outside production
+function resolvePassword(account: (typeof accounts)[number]): string {
+  const fromEnv = process.env[account.passwordEnv];
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(`${account.passwordEnv} must be set when seeding production`);
+  }
+  return account.devPassword;
+}
+
+async function buildAccounts() {
+  return Promise.all(
+    accounts.map(async (account) => ({
+      email: account.email,
+      name: account.name,
+      role: account.role,
+      password: await bcrypt.hash(resolvePassword(account), BCRYPT_ROUNDS),
+    })),
+  );
+}
+
 async function main() {
   console.log('Seeding genres...');
   const genreMap: Record<string, number> = {};
@@ -159,11 +200,10 @@ async function main() {
     const { genreSlug, ...bookData } = book;
     await prisma.book.upsert({
       where: { isbn: bookData.isbn },
+      // Copy counts are left alone on re-runs so loans and librarian edits survive
       update: {
         title: bookData.title,
         author: bookData.author,
-        totalCopies: bookData.totalCopies,
-        availableCopies: bookData.availableCopies,
         genreId: genreMap[genreSlug],
       },
       create: {
@@ -173,7 +213,19 @@ async function main() {
     });
   }
 
-  console.log(`Seed complete: ${genres.length} genres, ${books.length} books.`);
+  console.log('Seeding users...');
+  for (const account of await buildAccounts()) {
+    await prisma.user.upsert({
+      where: { email: account.email },
+      // Passwords are never overwritten on re-runs
+      update: { name: account.name, role: account.role },
+      create: account,
+    });
+  }
+
+  console.log(
+    `Seed complete: ${genres.length} genres, ${books.length} books, ${accounts.length} users.`,
+  );
 }
 
 main()

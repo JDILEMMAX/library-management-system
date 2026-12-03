@@ -17,6 +17,7 @@ model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
   name      String
+  password  String
   role      Role     @default(PATRON)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -37,6 +38,7 @@ model Book {
   isbn            String   @unique
   totalCopies     Int      @default(1)
   availableCopies Int      @default(1)
+  coverImage      String?
   genreId         Int
   genre           Genre    @relation(fields: [genreId], references: [id])
   createdAt       DateTime @default(now())
