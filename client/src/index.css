@@ -1,0 +1,160 @@
+@import 'tailwindcss';
+@config '../tailwind.config.js';
+
+/* Obsidian Cyber-Library: base layer */
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    background-color: #090d16;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply min-h-screen font-sans text-slate-200 antialiased;
+    background-color: #090d16;
+    background-image:
+      radial-gradient(60rem 38rem at 8% -8%, rgb(6 182 212 / 0.16), transparent 60%),
+      radial-gradient(52rem 36rem at 96% 4%, rgb(16 185 129 / 0.1), transparent 60%),
+      radial-gradient(48rem 30rem at 50% 108%, rgb(15 23 42 / 0.9), transparent 70%),
+      linear-gradient(180deg, #0f172a 0%, #090d16 38%);
+    background-attachment: fixed;
+  }
+
+  /* Faint engineering grid fading out toward the bottom */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgb(148 163 184 / 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(148 163 184 / 0.045) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(180deg, #000 0%, transparent 70%);
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight text-slate-50;
+  }
+
+  ::selection {
+    background: rgb(6 182 212 / 0.35);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid #22d3ee;
+    outline-offset: 2px;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Custom scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #1e293b transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #1e293b;
+    border: 2px solid #090d16;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #0e7490;
+  }
+}
+
+/* Frosted glass surfaces */
+@utility glass {
+  @apply border border-slate-800 bg-slate-900/60 shadow-glass backdrop-blur-xl;
+}
+
+@utility glass-strong {
+  @apply border border-slate-800/80 bg-obsidian-900/80 shadow-glass backdrop-blur-xl;
+}
+
+@utility glass-inset {
+  @apply border border-slate-800/70 bg-slate-950/40 backdrop-blur-md;
+}
+
+/* Gradient text for hero headings */
+@utility text-gradient {
+  background-image: linear-gradient(100deg, #67e8f9 0%, #22d3ee 35%, #34d399 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Tactile press feedback for buttons */
+@utility press {
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms,
+    border-color 200ms,
+    box-shadow 200ms,
+    color 200ms;
+
+  &:active {
+    transform: scale(0.95);
+  }
+}
+
+/* Shimmering placeholder for skeleton loading */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgb(30 41 59 / 0.55);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      rgb(148 163 184 / 0.14),
+      transparent
+    );
+    animation: shimmer 1.7s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

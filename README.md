@@ -2,16 +2,17 @@
 
 # Library Management System
 
-### Full-Stack NestJS + Prisma + PostgreSQL API
+### Full-Stack NestJS API and React Catalog
 
-![Stack](https://img.shields.io/badge/stack-NestJS%20%7C%20Prisma%20%7C%20PostgreSQL-blueviolet?style=flat-square)
-![Language](https://img.shields.io/badge/language-TypeScript-3178C6?style=flat-square)
+![Stack](https://img.shields.io/badge/stack-NestJS%20%7C%20React%20%7C%20Prisma%20%7C%20PostgreSQL-blueviolet?style=flat-square)
+![UI](https://img.shields.io/badge/UI-Vite%20%7C%20Tailwind%20v4-06b6d4?style=flat-square)
+![Language](https://img.shields.io/badge/language-TypeScript%20%7C%20JSX-3178C6?style=flat-square)
 ![ORM](https://img.shields.io/badge/ORM-Prisma%20v6-2D3748?style=flat-square)
 ![Auth](https://img.shields.io/badge/auth-JWT%20%7C%20Passport%20%7C%20RBAC-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)
 ![PLP Cohort](https://img.shields.io/badge/PLP-Exclusive%20SE%20Cohort-purple?style=flat-square)
 
-*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend*
+*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog*
 
 </div>
 
@@ -22,6 +23,10 @@
 A production-grade library management API built on NestJS 12, Prisma 6 and PostgreSQL. The system models users with role-based access (Patron and Librarian), a normalized genre catalogue, a book inventory with per-copy tracking and a stretch Review entity for reader feedback.
 
 Week 1 established the 3NF data layer. Week 2 adds the full REST surface on top of it: validated CRUD for genres and books with search, filtering and pagination, JWT authentication with bcrypt password hashing, role-based authorization that restricts every write route to librarians and rate limiting on the credential endpoints.
+
+Week 3 adds the patron-facing front end in `client/`: a React 19 single page app with a dark glassmorphic design system called Obsidian Cyber-Library. It offers a live catalog grid with debounced search, genre filter pills, title and author sorting, pagination and a full book detail page, all fed by the Week 2 API.
+
+![Catalog on desktop](docs/screenshots/catalog-desktop.png)
 
 ---
 
@@ -73,6 +78,89 @@ Week 1 established the 3NF data layer. Week 2 adds the full REST surface on top 
 - **Guards fail closed.** `RolesGuard` denies the request when no authenticated user is attached.
 - **Login does not leak which emails exist.** Unknown emails and wrong passwords return the same `401` and take comparable time.
 - **Rate limiting.** 100 requests per minute globally, 5 per minute on `POST /auth/login` and 10 per minute on `POST /auth/register`.
+
+---
+
+## Frontend
+
+The client lives in `client/` and talks to the API through `VITE_API_URL` (default `http://localhost:3000`).
+
+### Routes
+
+| Path | Component | Purpose |
+|---|---|---|
+| `/` | `HomePage` | Search, genre pills, sort controls and the paginated book grid |
+| `/books/:id` | `BookDetail` | Full metadata, stock meter and reviews for one book |
+| `*` | `NotFound` | Friendly fallback for unknown addresses |
+
+### Component composition
+
+```
+main.jsx            BrowserRouter wraps the app
+  App.jsx           glass navbar, route table, animated route transitions
+    HomePage        owns search, genreId, sortBy, sortOrder and page
+      SearchBar     controlled input, 400ms debounce with clearTimeout cleanup
+      GenreFilter   animated pills fed by GET /genres
+      SortControls  title or author toggle plus A to Z direction
+      BookGrid      GET /books with genreId, search, page and limit
+        BookCard    one book, rendered with key={book.id}
+          BookCover       real image or generated gradient jacket
+          AvailabilityPill
+        BookCardSkeleton  shimmering placeholders while loading
+        StateMessage      error and empty states
+    BookDetail      GET /books/:id, reads the id with useParams()
+```
+
+### Data flow decisions
+
+- **State is lifted to `HomePage`.** `SearchBar` reports changes upward through `onSearch` and `BookGrid` receives plain props, so neither child knows the other exists.
+- **Debounce.** Each keystroke cancels the previous 400ms timer in the effect cleanup, so only a pause in typing triggers a request.
+- **No stale responses.** Every fetch is tied to an `AbortController` that the effect cleanup aborts. A slow earlier response can never overwrite newer results.
+- **Derived loading state.** A request key decides whether the stored result is current. The grid keeps the previous results dimmed with an "Updating" hint instead of flashing back to skeletons on every keystroke.
+- **Filters survive navigation.** `HomePage` mirrors its filters into `sessionStorage`, so the Back button returns to the same filtered view. The genre tag on a book page jumps to the catalog filtered by that genre.
+- **Distinct failure modes.** Network failure, rate limiting, server error and unknown book each get their own message with a retry action.
+
+### Design system: Obsidian Cyber-Library
+
+| Token | Value |
+|---|---|
+| Background | Obsidian `#090d16` blending into `#0f172a` with faint cyan and emerald aurora glows |
+| Surfaces | Frosted glass: `backdrop-blur-xl bg-slate-900/60 border border-slate-800` (`glass` utility) |
+| Accents | Cyan `#06b6d4` for interaction and emerald `#10b981` for availability |
+| Typography | Fraunces for headings, Manrope for body and JetBrains Mono for ISBNs |
+| Motion | Card lift on hover, press scale on buttons, staggered card entrance, route fade and shimmer skeletons. All disabled under `prefers-reduced-motion` |
+
+Design tokens live in `client/tailwind.config.js` and the glass utilities, scrollbars and keyframes in `client/src/index.css`.
+
+### Verification with Playwright MCP
+
+The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chromium against the seeded Supabase database.
+
+| Check | Result |
+|---|---|
+| Initial render | 12 cards from the database, "16 titles", 5 genre pills with live counts |
+| Debounce | Six keystrokes in 424ms produced exactly one `GET /books?search=hobbit` request, 446ms after the last key |
+| Genre filter | Fantasy pill sent `genreId=3` and showed the 4 Fantasy titles |
+| Sorting | Author descending reordered the page as expected |
+| Pagination | Page 2 requested `page=2&limit=12` and showed the remaining 4 titles |
+| Navigation | Card click opened `/books/7` with full metadata. Back restored the filters |
+| Empty state | A nonsense query showed "No books found" and Clear filters reset every control |
+| Error state | With the API stopped the grid showed "Cannot reach the library server" and Try again recovered once it returned |
+| Unknown book | `/books/99999` showed "Book not found" |
+| Responsive | 1280px shows 4 columns and 375px shows 2 columns with no horizontal overflow |
+
+| Loading skeleton | Empty state | Error state |
+|---|---|---|
+| ![Skeleton](docs/screenshots/loading-skeleton-desktop.png) | ![Empty](docs/screenshots/empty-state-desktop.png) | ![Error](docs/screenshots/error-state-desktop.png) |
+
+| Book detail | Catalog on mobile | Detail on mobile |
+|---|---|---|
+| ![Detail](docs/screenshots/detail-desktop.png) | ![Catalog mobile](docs/screenshots/catalog-mobile.png) | ![Detail mobile](docs/screenshots/detail-mobile.png) |
+
+### Known limitations
+
+- The API has no sort parameters yet, so the title and author sort reorders the books on the current page only.
+- `GET /books/:id` does not include reviews yet. The detail page already renders them when a `reviews` array is present and shows "No reviews yet" otherwise.
 
 ---
 
@@ -138,7 +226,50 @@ library-management-system/
 |-- README.md                          This file
 |
 |-- docs/
-|   +-- postman_collection.json        40 requests covering every endpoint with test scripts
+|   |-- postman_collection.json        40 requests covering every endpoint with test scripts
+|   +-- screenshots/                   Playwright verification captures
+|       |-- catalog-desktop.png
+|       |-- catalog-mobile.png
+|       |-- detail-desktop.png
+|       |-- detail-mobile.png
+|       |-- empty-state-desktop.png
+|       |-- error-state-desktop.png
+|       +-- loading-skeleton-desktop.png
+|
+|-- client/                            React 19 + Vite + Tailwind v4 front end
+|   |-- .env.example                   VITE_API_URL template
+|   |-- .gitignore
+|   |-- README.md                      Client quick start
+|   |-- eslint.config.js               ESLint with React hooks rules
+|   |-- index.html                     HTML shell and font links
+|   |-- package.json                   Dependencies and scripts
+|   |-- package-lock.json              Lockfile
+|   |-- tailwind.config.js             Obsidian palette, fonts, shadows and animations
+|   |-- vite.config.js                 React and Tailwind plugins
+|   |-- public/
+|   |   +-- favicon.svg
+|   +-- src/
+|       |-- main.jsx                   BrowserRouter wraps App
+|       |-- App.jsx                    Glass navbar and route table
+|       |-- index.css                  Tailwind import, glass utilities and scrollbars
+|       |-- pages/
+|       |   |-- HomePage.jsx           Lifted filter state and catalog layout
+|       |   |-- BookDetail.jsx         GET /books/:id detail view
+|       |   +-- NotFound.jsx
+|       |-- components/
+|       |   |-- SearchBar.jsx          400ms debounced search
+|       |   |-- GenreFilter.jsx        Animated genre pills
+|       |   |-- SortControls.jsx       Title or author sort with direction toggle
+|       |   |-- BookGrid.jsx           GET /books with loading, error and empty states
+|       |   |-- BookCard.jsx           One book linking to /books/:id
+|       |   |-- BookCardSkeleton.jsx   Shimmering loading card
+|       |   |-- BookCover.jsx          Cover image or generated gradient jacket
+|       |   |-- AvailabilityPill.jsx   Stock status badge
+|       |   +-- StateMessage.jsx       Shared error and empty panel
+|       +-- lib/
+|           |-- api.js                 API base URL and error classification
+|           |-- book.js                Cover themes, availability and sorting helpers
+|           +-- filters.js             Filter persistence and defaults
 |
 +-- api/                               NestJS application
     |-- .env.example                   Sanitized environment template
@@ -301,6 +432,19 @@ npm test
 
 `npm test` runs the unit and HTTP level suites against a mocked database, so it needs no connection.
 
+### 9. Run the client
+
+In a second terminal:
+
+```bash
+cd client
+cp .env.example .env
+npm install
+npm run dev
+```
+
+The catalog is available at `http://localhost:5173`. The API must be running on `http://localhost:3000` (or whatever `VITE_API_URL` points at). Check the client with `npm run lint` and `npm run build`.
+
 ---
 
 ## Environment Variables
@@ -315,6 +459,12 @@ npm test
 | `SEED_PATRON_PASSWORD` | Production seed only | Overrides the development patron password |
 
 The `api/.env` file is Git-ignored. Never commit it. Use `api/.env.example` as the source of truth for required variables.
+
+Client variable, set in `client/.env` (Git-ignored) with `client/.env.example` as the template:
+
+| Variable | Required | Description |
+|---|---|---|
+| `VITE_API_URL` | Yes | Base URL of the NestJS API, for example `http://localhost:3000`. Only this value changes between local and production |
 
 ### Seeded test accounts
 
