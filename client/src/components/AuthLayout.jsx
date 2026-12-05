@@ -47,7 +47,7 @@ export default function AuthLayout({ eyebrow, title, subtitle, children, footer 
         </ul>
       </aside>
 
-      <section className="glass-strong relative overflow-hidden rounded-3xl p-6 sm:p-8">
+      <section className="glass-strong relative overflow-clip rounded-3xl p-6 sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-cyan-500/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-20 -left-12 size-48 rounded-full bg-emerald-500/15 blur-3xl" />
         <div className="relative space-y-6">

@@ -25,7 +25,7 @@ export default function StateMessage({
   return (
     <div
       role={role}
-      className={`glass relative mx-auto flex max-w-xl flex-col items-center overflow-hidden rounded-3xl px-6 py-14 text-center animate-fade-up ${styles.ring}`}
+      className={`glass relative mx-auto flex max-w-xl flex-col items-center overflow-clip rounded-3xl px-6 py-14 text-center animate-fade-up ${styles.ring}`}
     >
       <div
         className={`pointer-events-none absolute -top-16 size-48 rounded-full blur-3xl ${styles.glow}`}

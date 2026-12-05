@@ -46,7 +46,7 @@ function RoomPreview({ space }) {
     <div
       key={space.id}
       data-testid="room-preview"
-      className="relative overflow-hidden rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-cyan-500/10 via-slate-900/60 to-emerald-500/10 p-5 animate-fade-up"
+      className="relative overflow-clip rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-cyan-500/10 via-slate-900/60 to-emerald-500/10 p-5 animate-fade-up"
     >
       <div className="pointer-events-none absolute -right-10 -top-10 size-32 rounded-full bg-cyan-400/20 blur-3xl" />
       <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-cyan-400/80">
@@ -95,7 +95,7 @@ function Confirmation({ request, space, user, onReset }) {
     <section
       aria-labelledby="confirmation-heading"
       data-testid="booking-confirmation"
-      className="glass-strong relative mx-auto max-w-2xl overflow-hidden rounded-3xl p-6 sm:p-8 animate-fade-up"
+      className="glass-strong relative mx-auto max-w-2xl overflow-clip rounded-3xl p-6 sm:p-8 animate-fade-up"
     >
       <div className="pointer-events-none absolute -top-16 left-1/2 size-52 -translate-x-1/2 rounded-full bg-emerald-500/20 blur-3xl" />
       <div className="relative space-y-6">
