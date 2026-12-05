@@ -1,58 +1,18 @@
-import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { Library } from 'lucide-react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import MergeNotice from './components/MergeNotice'
+import Navbar from './components/Navbar'
+import ProtectedRoute from './components/ProtectedRoute'
+import { AuthProvider } from './context/AuthContext'
+import { ReadingListProvider } from './context/ReadingListContext'
 import BookDetail from './pages/BookDetail'
 import HomePage from './pages/HomePage'
+import LoginPage from './pages/LoginPage'
 import NotFound from './pages/NotFound'
+import ReadingListPage from './pages/ReadingListPage'
+import RegisterPage from './pages/RegisterPage'
+import SpaceBookingPage from './pages/SpaceBookingPage'
 
-function Navbar() {
-  const { pathname } = useLocation()
-  // The catalog stays highlighted while browsing a single book
-  const catalogActive = pathname === '/' || pathname.startsWith('/books/')
-
-  return (
-    <header className="glass-strong sticky top-0 z-40 rounded-none border-x-0 border-t-0">
-      <nav
-        aria-label="Primary"
-        className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8"
-      >
-        <Link to="/" className="group flex items-center gap-3" aria-label="Obsidian Library home">
-          <span className="relative grid size-10 place-items-center rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/25 to-emerald-500/20 shadow-glow-cyan transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-105">
-            <Library className="size-5 text-cyan-200" aria-hidden="true" />
-          </span>
-          <span className="flex flex-col leading-none">
-            <span className="font-display text-lg font-semibold tracking-tight text-slate-50">
-              Obsidian Library
-            </span>
-            <span className="mt-1 hidden font-mono text-[10px] uppercase tracking-[0.25em] text-cyan-400/80 sm:block">
-              Catalog system
-            </span>
-          </span>
-        </Link>
-
-        <div className="flex items-center gap-1">
-          <NavLink
-            to="/"
-            end
-            className={`press relative rounded-lg px-4 py-2 text-sm font-semibold ${
-              catalogActive
-                ? 'text-cyan-100'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            Catalog
-            <span
-              className={`absolute inset-x-4 -bottom-0.5 h-0.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-[0_0_10px_rgb(34_211_238)] transition-all duration-300 ${
-                catalogActive ? 'scale-x-100 opacity-100' : 'scale-x-0 opacity-0'
-              }`}
-            />
-          </NavLink>
-        </div>
-      </nav>
-    </header>
-  )
-}
-
-export default function App() {
+function AppShell() {
   const location = useLocation()
 
   return (
@@ -66,20 +26,43 @@ export default function App() {
       <Navbar />
       <main
         id="main"
-        className="mx-auto w-full max-w-7xl flex-1 px-4 pb-20 pt-8 sm:px-6 sm:pt-12 lg:px-8"
+        className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-8 sm:px-6 sm:pt-12 md:pb-20 lg:px-8"
       >
         {/* Keyed by path so every route change replays the entrance transition */}
         <div key={location.pathname} className="animate-route-in">
           <Routes location={location}>
             <Route path="/" element={<HomePage />} />
             <Route path="/books/:id" element={<BookDetail />} />
+            <Route path="/reading-list" element={<ReadingListPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/bookings"
+              element={
+                <ProtectedRoute>
+                  <SpaceBookingPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </div>
       </main>
-      <footer className="border-t border-slate-800/70 py-6 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-800/70 py-6 pb-24 text-center text-xs text-slate-500 md:pb-6">
         Obsidian Library - Power Learn Project
       </footer>
+      <MergeNotice />
     </div>
+  )
+}
+
+// AuthProvider sits outside ReadingListProvider because each user keeps their own list
+export default function App() {
+  return (
+    <AuthProvider>
+      <ReadingListProvider>
+        <AppShell />
+      </ReadingListProvider>
+    </AuthProvider>
   )
 }

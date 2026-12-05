@@ -63,17 +63,6 @@ export function getAvailability(book) {
   }
 }
 
-export function sortBooks(books, sortBy, sortOrder) {
-  const direction = sortOrder === 'desc' ? -1 : 1
-  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
-  return [...books].sort(
-    (a, b) =>
-      collator.compare(a[sortBy], b[sortBy]) * direction ||
-      collator.compare(a.title, b.title) ||
-      a.id - b.id,
-  )
-}
-
 export function formatDate(value) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''

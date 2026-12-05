@@ -80,7 +80,52 @@ describe('BooksService', () => {
     });
   });
 
+  describe('findAll sorting', () => {
+    it('orders by the requested field and direction with an id tiebreaker', async () => {
+      prisma.book.findMany.mockResolvedValue([]);
+      prisma.book.count.mockResolvedValue(0);
+
+      await service.findAll({ sortBy: 'author', sortOrder: 'desc' });
+
+      expect(prisma.book.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ author: 'desc' }, { id: 'asc' }],
+        }),
+      );
+    });
+
+    it('keeps the default title ascending order when only sortOrder is given', async () => {
+      prisma.book.findMany.mockResolvedValue([]);
+      prisma.book.count.mockResolvedValue(0);
+
+      await service.findAll({ sortOrder: 'desc' });
+
+      expect(prisma.book.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ title: 'desc' }, { id: 'asc' }],
+        }),
+      );
+    });
+  });
+
   describe('findOne', () => {
+    it('includes the genre and reviews with only the reviewer name', async () => {
+      prisma.book.findUnique.mockResolvedValue({ id: 1, reviews: [] });
+
+      await service.findOne(1);
+
+      expect(prisma.book.findUnique).toHaveBeenCalledWith({
+        where: { id: 1 },
+        include: {
+          genre: true,
+          reviews: {
+            orderBy: { createdAt: 'desc' },
+            include: { user: { select: { name: true } } },
+          },
+        },
+      });
+    });
+
     it('throws NotFoundException for an unknown id', async () => {
       prisma.book.findUnique.mockResolvedValue(null);
       await expect(service.findOne(99)).rejects.toBeInstanceOf(

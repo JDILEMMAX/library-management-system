@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import axios from 'axios'
 import {
   ChevronLeft,
@@ -9,7 +9,6 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { API_URL, describeError } from '../lib/api'
-import { sortBooks } from '../lib/book'
 import BookCard from './BookCard'
 import BookCardSkeleton from './BookCardSkeleton'
 import StateMessage from './StateMessage'
@@ -60,8 +59,7 @@ export default function BookGrid({
   onPageChange,
   onResetFilters,
 }) {
-  // Sort is applied on the client, so only these four params reach the API
-  const requestKey = JSON.stringify([genreId, search, page, limit])
+  const requestKey = JSON.stringify([genreId, search, sortBy, sortOrder, page, limit])
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState({ key: null, data: null, error: null })
 
@@ -71,7 +69,14 @@ export default function BookGrid({
 
     axios
       .get(`${API_URL}/books`, {
-        params: { genreId: genreId ?? undefined, search: search || undefined, page, limit },
+        params: {
+          genreId: genreId ?? undefined,
+          search: search || undefined,
+          sortBy,
+          sortOrder,
+          page,
+          limit,
+        },
         signal: controller.signal,
       })
       .then((response) => setResult({ key, data: response.data, error: null }))
@@ -82,7 +87,7 @@ export default function BookGrid({
 
     // A newer request supersedes this one, so a slow response can never overwrite fresh results
     return () => controller.abort()
-  }, [requestKey, attempt, genreId, search, page, limit])
+  }, [requestKey, attempt, genreId, search, sortBy, sortOrder, page, limit])
 
   const currentKey = JSON.stringify([requestKey, attempt])
   const isCurrent = result.key === currentKey
@@ -90,11 +95,6 @@ export default function BookGrid({
   const error = isCurrent ? result.error : null
   // Keep showing the previous results while the next ones load
   const data = result.data
-
-  const books = useMemo(
-    () => (data ? sortBooks(data.data, sortBy, sortOrder) : []),
-    [data, sortBy, sortOrder],
-  )
 
   const retry = () => setAttempt((value) => value + 1)
 
@@ -140,8 +140,8 @@ export default function BookGrid({
   if (!data) {
     return (
       <div className={GRID} aria-busy="true" aria-label="Loading books">
-        {Array.from({ length: limit }, (_, index) => (
-          <BookCardSkeleton key={index} />
+        {Array.from({ length: limit }, (_, slot) => (
+          <BookCardSkeleton key={`skeleton-${slot}`} />
         ))}
       </div>
     )
@@ -149,7 +149,7 @@ export default function BookGrid({
 
   const { meta } = data
 
-  if (books.length === 0) {
+  if (data.data.length === 0) {
     const filtered = Boolean(search) || genreId !== null
     const pastEnd = meta.total > 0 && page > 1
     return (
@@ -196,7 +196,7 @@ export default function BookGrid({
         }`}
         aria-busy={isLoading}
       >
-        {books.map((book, index) => (
+        {data.data.map((book, index) => (
           <BookCard key={book.id} book={book} index={index} />
         ))}
       </div>

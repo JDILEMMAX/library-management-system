@@ -38,6 +38,11 @@ export default {
           '0%, 100%': { opacity: '1', transform: 'scale(1)' },
           '50%': { opacity: '0.45', transform: 'scale(0.8)' },
         },
+        pop: {
+          '0%': { opacity: '0', transform: 'scale(0.4)' },
+          '60%': { opacity: '1', transform: 'scale(1.25)' },
+          '100%': { opacity: '1', transform: 'scale(1)' },
+        },
         'slide-bar': {
           '0%': { transform: 'translateX(-100%)' },
           '100%': { transform: 'translateX(250%)' },
@@ -47,6 +52,7 @@ export default {
         'fade-up': 'fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both',
         'route-in': 'route-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both',
         'pulse-dot': 'pulse-dot 2.2s ease-in-out infinite',
+        pop: 'pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both',
         'slide-bar': 'slide-bar 1.1s ease-in-out infinite',
       },
     },

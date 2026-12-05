@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import AvailabilityPill from '../components/AvailabilityPill'
 import BookCover from '../components/BookCover'
+import SaveButton from '../components/SaveButton'
 import StateMessage from '../components/StateMessage'
 import { API_URL, describeError } from '../lib/api'
 import { formatDate, getAvailability } from '../lib/book'
@@ -94,13 +95,13 @@ function Reviews({ reviews }) {
           Reader reviews
         </h2>
         {reviews.length > 0 && (
-          <p className="flex items-center gap-2 text-sm text-slate-400">
+          <div className="flex items-center gap-2 text-sm text-slate-400">
             <Stars rating={Math.round(average)} />
             <span className="font-mono text-slate-300">{average.toFixed(1)}</span>
             <span>
               ({reviews.length} {reviews.length === 1 ? 'review' : 'reviews'})
             </span>
-          </p>
+          </div>
         )}
       </div>
 
@@ -293,6 +294,16 @@ export default function BookDetail() {
                   : availability.tone === 'low'
                     ? 'Only one copy remains on the shelf.'
                     : 'Plenty of copies are ready to borrow.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <SaveButton book={book} variant="full" />
+              <p className="text-sm text-slate-500">
+                Saved books collect on your reading list.{' '}
+                <Link to="/reading-list" className="font-semibold text-cyan-300 hover:text-cyan-200">
+                  Open list
+                </Link>
               </p>
             </div>
 

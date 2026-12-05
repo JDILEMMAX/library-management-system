@@ -1195,6 +1195,132 @@
           ]
         },
         {
+          "name": "Sort books by author descending",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/books?sortBy=author&sortOrder=desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "sortBy",
+                  "value": "author"
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Public. sortBy accepts title or author and sortOrder accepts asc or desc. Ties break on id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Authors are in descending order\", function () {",
+                  "  const authors = pm.response.json().data.map((book) => book.author.toLowerCase());",
+                  "  const sorted = [...authors].sort().reverse();",
+                  "  pm.expect(authors).to.eql(sorted);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort books by a non-whitelisted field (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/books?sortBy=isbn",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "sortBy",
+                  "value": "isbn"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "sortBy only accepts title or author."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort books with an invalid order (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/books?sortOrder=up",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "sortOrder",
+                  "value": "up"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "sortOrder only accepts asc or desc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get book by id",
           "request": {
             "method": "GET",
@@ -1224,6 +1350,13 @@
                   "});",
                   "pm.test(\"Includes the genre\", function () {",
                   "  pm.expect(pm.response.json()).to.have.property(\"genre\");",
+                  "});",
+                  "pm.test(\"Includes reviews with only the reviewer name\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.reviews).to.be.an(\"array\");",
+                  "  json.reviews.forEach((review) => {",
+                  "    pm.expect(review.user).to.have.all.keys(\"name\");",
+                  "  });",
                   "});"
                 ]
               }

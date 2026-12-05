@@ -12,7 +12,7 @@
 ![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)
 ![PLP Cohort](https://img.shields.io/badge/PLP-Exclusive%20SE%20Cohort-purple?style=flat-square)
 
-*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog*
+*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog | Week 4: State, Auth Flow and Booking UI*
 
 </div>
 
@@ -25,6 +25,8 @@ A production-grade library management API built on NestJS 12, Prisma 6 and Postg
 Week 1 established the 3NF data layer. Week 2 adds the full REST surface on top of it: validated CRUD for genres and books with search, filtering and pagination, JWT authentication with bcrypt password hashing, role-based authorization that restricts every write route to librarians and rate limiting on the credential endpoints.
 
 Week 3 adds the patron-facing front end in `client/`: a React 19 single page app with a dark glassmorphic design system called Obsidian Cyber-Library. It offers a live catalog grid with debounced search, genre filter pills, title and author sorting, pagination and a full book detail page, all fed by the Week 2 API.
+
+Week 4 adds the global state layer: a `useReducer` reading list that persists to `localStorage`, a JWT auth flow with login, register and logout, a `ProtectedRoute` guard, a merge of a guest's saved books into their account on login and a study space booking form that is ready for the Week 5 API. The API also gained `sortBy` and `sortOrder` on `GET /books` and the reviews on `GET /books/:id`.
 
 ![Catalog on desktop](docs/screenshots/catalog-desktop.png)
 
@@ -68,7 +70,7 @@ Week 3 adds the patron-facing front end in `client/`: a React 19 single page app
 | `AuthModule` | `register` and `login`, JWT issuing, `JwtStrategy`, `JwtAuthGuard`, `RolesGuard` and `@Roles()` |
 | `UsersModule` | `GET /users/profile` for the authenticated account |
 | `GenresModule` | Full CRUD for genres with a derived slug |
-| `BooksModule` | Full CRUD for books with genre filter, case-insensitive search and pagination |
+| `BooksModule` | Full CRUD for books with genre filter, case-insensitive search, whitelisted sorting and pagination. The detail route includes reviews with the reviewer name |
 
 ### Security model
 
@@ -90,26 +92,57 @@ The client lives in `client/` and talks to the API through `VITE_API_URL` (defau
 | Path | Component | Purpose |
 |---|---|---|
 | `/` | `HomePage` | Search, genre pills, sort controls and the paginated book grid |
-| `/books/:id` | `BookDetail` | Full metadata, stock meter and reviews for one book |
+| `/books/:id` | `BookDetail` | Full metadata, stock meter, save toggle and reviews for one book |
+| `/reading-list` | `ReadingListPage` | Inspect, remove or clear the saved books. Public, so guests can use it |
+| `/login` | `LoginPage` | Controlled form posting to `/auth/login` |
+| `/register` | `RegisterPage` | Controlled form posting to `/auth/register`, then signs in |
+| `/bookings` | `SpaceBookingPage` | **Protected.** Study space request form. Visitors who are logged out go to `/login` and return here afterwards |
 | `*` | `NotFound` | Friendly fallback for unknown addresses |
 
 ### Component composition
 
 ```
-main.jsx            BrowserRouter wraps the app
-  App.jsx           glass navbar, route table, animated route transitions
-    HomePage        owns search, genreId, sortBy, sortOrder and page
-      SearchBar     controlled input, 400ms debounce with clearTimeout cleanup
-      GenreFilter   animated pills fed by GET /genres
-      SortControls  title or author toggle plus A to Z direction
-      BookGrid      GET /books with genreId, search, page and limit
-        BookCard    one book, rendered with key={book.id}
-          BookCover       real image or generated gradient jacket
-          AvailabilityPill
-        BookCardSkeleton  shimmering placeholders while loading
-        StateMessage      error and empty states
-    BookDetail      GET /books/:id, reads the id with useParams()
+main.jsx                BrowserRouter wraps the app
+  App.jsx               AuthProvider > ReadingListProvider > AppShell
+    Navbar              links, reading list count badge, auth controls, phone tab bar
+    MergeNotice         toast shown after a guest list is merged on login
+    Routes (animated route transitions)
+      HomePage          owns search, genreId, sortBy, sortOrder and page
+        SearchBar       controlled input, 400ms debounce with clearTimeout cleanup
+        GenreFilter     animated pills fed by GET /genres
+        SortControls    title or author toggle plus A to Z direction
+        BookGrid        GET /books with genreId, search, sortBy, sortOrder, page and limit
+          BookCard      one book, rendered with key={book.id}, with a SaveButton
+          BookCardSkeleton  placeholders keyed skeleton-slot
+          StateMessage  error and empty states
+      BookDetail        GET /books/:id, reads the id with useParams(), SaveButton, reviews
+      ReadingListPage   saved books with remove and a two step clear
+      LoginPage         AuthLayout, FormField, PasswordField
+      RegisterPage      AuthLayout, FormField, PasswordField, strength meter
+      ProtectedRoute    guards SpaceBookingPage
+        SpaceBookingPage  space dropdown, date and time inputs, confirmation panel
 ```
+
+### State architecture (Week 4)
+
+| Piece | File | Responsibility |
+|---|---|---|
+| Reading list reducer | `context/ReadingListContext.jsx` | `ADD_BOOK` (ignores duplicates), `REMOVE_BOOK`, `CLEAR_LIST` and an internal `HYDRATE`. A persistence effect writes every change to `localStorage` and the initial state is read from it. A `storage` listener keeps several tabs in sync |
+| Auth state machine | `context/AuthContext.jsx` | `guest`, `checking` and `authenticated`. The JWT lives in `localStorage` under `library-auth-token`. A stored token is confirmed with `GET /users/profile` on load and dropped on `401` or when it has expired. Exposes `login`, `register`, `logout` and the merge notice |
+| Route guard | `components/ProtectedRoute.jsx` | Redirects to `/login` and passes the intended location in router state. Shows a short "Checking your session" panel while a stored token is verified |
+| Storage helpers | `lib/readingListStorage.js` | Per owner slots, input sanitising and the guest merge |
+| Booking rules | `lib/booking.js` | Hardcoded study spaces and the pure `validateBooking` function |
+
+How the pieces fit together:
+
+- **One reading list per owner.** The list is stored under `reading-list:guest` or `reading-list:user:<id>`. The user id comes from the token payload, so the correct list renders on the first paint after a reload. When the owner changes, the provider swaps lists during render, which avoids a flash of the previous owner's books.
+- **Guest merge on login.** Before the auth state flips, `login` calls `mergeGuestList(userId)`. It appends guest books that the account does not already hold, empties the guest slot so nothing is merged twice and reports how many were added. `MergeNotice` shows that count.
+- **Registration.** `POST /auth/register` returns the user but no token, so the client follows it with a login using the same credentials. If that second step fails the visitor lands on the login form with a notice.
+- **Errors.** `parseAuthError` maps `400` validation messages onto their fields, `409` onto the email field, `401` to a general message and network and `429` failures to their own copy.
+- **Frontend protection is a convenience only.** The API guards verify the signature and role on every request.
+- **Logout** runs in one transition together with the navigation to `/`, so a protected page never gets the chance to redirect to `/login` first. A user's list stays in storage for the next login but is hidden once they log out.
+
+Booking form rules: a space is required, the date cannot be in the past or more than 60 days ahead, sessions run between 08:00 and 20:00, the end must be after the start and the length must be between 30 minutes and 4 hours. A valid request shows a confirmation panel with the exact `POST /bookings` payload. Nothing is sent yet because the endpoint arrives in Week 5 and the panel says so.
 
 ### Data flow decisions
 
@@ -141,13 +174,26 @@ The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chro
 | Initial render | 12 cards from the database, "16 titles", 5 genre pills with live counts |
 | Debounce | Six keystrokes in 424ms produced exactly one `GET /books?search=hobbit` request, 446ms after the last key |
 | Genre filter | Fantasy pill sent `genreId=3` and showed the 4 Fantasy titles |
-| Sorting | Author descending reordered the page as expected |
+| Sorting | Author then Z to A sent `sortBy=author&sortOrder=desc` and "Yuval Noah Harari" led across all 16 titles, not just the first page |
 | Pagination | Page 2 requested `page=2&limit=12` and showed the remaining 4 titles |
 | Navigation | Card click opened `/books/7` with full metadata. Back restored the filters |
 | Empty state | A nonsense query showed "No books found" and Clear filters reset every control |
 | Error state | With the API stopped the grid showed "Cannot reach the library server" and Try again recovered once it returned |
 | Unknown book | `/books/99999` showed "Book not found" |
 | Responsive | 1280px shows 4 columns and 375px shows 2 columns with no horizontal overflow |
+| Reading list add and remove | Saving two cards set `aria-pressed`, moved the Navbar badge to 2 and wrote both books to `reading-list:guest`. Saving a book twice never duplicated it. Removing from the list and from the card updated the badge |
+| Persistence | A full reload of `/reading-list` rebuilt the same two books and the badge from `localStorage` |
+| Two step clear | The first click asked for confirmation and reverted after 4 seconds. The second click emptied the list and the storage slot |
+| Protected route | Logged out, `/bookings` redirected to `/login` with a "Log in to continue" hint and no token was stored |
+| Validation | An empty login showed inline errors without any request. A short password was blocked by the client. A wrong password showed "Invalid email or password." and a duplicate email showed "Email is already registered" on the email field |
+| Register and JWT | A new account was created and signed in. The stored token decodes to the user id and the `PATRON` role with an `exp` claim. The Navbar showed the user badge and the visitor landed on the catalog |
+| Guest merge | Two guest books moved into `reading-list:user:<id>` on register and the guest slot was emptied. A second login with one duplicate and one new guest book reported "1 guest book added" for a list of 3 |
+| Redirect after login | Logging in from the `/bookings` redirect returned straight to `/bookings` |
+| Session restore | A reload of `/bookings` stayed signed in. A forged token was rejected with `401` and the visitor was sent to `/login` |
+| Logout | From `/bookings`, Log out went to `/` with the token cleared and the badge hidden |
+| Booking form | An empty submit showed four errors. A past date and an end before the start were blocked. A valid request showed the confirmation with reference, summary and payload at 1280px and at 375px |
+| Reviews | A temporary review on book 7 rendered with its rating and the reviewer name. The test data was deleted afterwards |
+| Console | No errors apart from the ones provoked on purpose: refused connection, `401` and `409` responses |
 
 | Loading skeleton | Empty state | Error state |
 |---|---|---|
@@ -157,10 +203,24 @@ The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chro
 |---|---|---|
 | ![Detail](docs/screenshots/detail-desktop.png) | ![Catalog mobile](docs/screenshots/catalog-mobile.png) | ![Detail mobile](docs/screenshots/detail-mobile.png) |
 
+| Reading list | Login | Guest merge |
+|---|---|---|
+| ![Reading list](docs/screenshots/reading-list-desktop.png) | ![Login](docs/screenshots/login-desktop.png) | ![Guest merge](docs/screenshots/guest-merge-desktop.png) |
+
+| Space booking | Booking confirmation | Booking on mobile | Confirmation on mobile |
+|---|---|---|---|
+| ![Bookings](docs/screenshots/bookings-desktop.png) | ![Confirmation](docs/screenshots/booking-confirmation-desktop.png) | ![Bookings mobile](docs/screenshots/bookings-mobile.png) | ![Confirmation mobile](docs/screenshots/booking-confirmation-mobile.png) |
+
+| Register on mobile |
+|---|
+| ![Register mobile](docs/screenshots/register-mobile.png) |
+
 ### Known limitations
 
-- The API has no sort parameters yet, so the title and author sort reorders the books on the current page only.
-- `GET /books/:id` does not include reviews yet. The detail page already renders them when a `reviews` array is present and shows "No reviews yet" otherwise.
+- Booking requests are validated but not stored or sent. The conflict checking API arrives in Week 5.
+- Reading lists live in `localStorage` per browser. They are not synced to the backend, which was the optional stretch goal.
+- The JWT is kept in `localStorage`, which is simple but readable by any script on the page. An httpOnly cookie would need a backend change.
+- Registration needs two requests because the API returns no token on register. The login endpoint allows 5 requests per minute.
 
 ---
 
@@ -197,8 +257,8 @@ All routes live at the root with no global prefix. Write routes require `Authori
 | POST | `/genres` | Librarian | Create a genre. The slug is derived from the name when omitted |
 | PATCH | `/genres/:id` | Librarian | Update a genre |
 | DELETE | `/genres/:id` | Librarian | Delete a genre. Blocked with `409` while it still has books |
-| GET | `/books` | Public | List books. Query: `genreId`, `search`, `page` (default 1), `limit` (default 10, max 100) |
-| GET | `/books/:id` | Public | Get one book with its genre |
+| GET | `/books` | Public | List books. Query: `genreId`, `search`, `sortBy` (`title` or `author`, default `title`), `sortOrder` (`asc` or `desc`, default `asc`), `page` (default 1), `limit` (default 10, max 100). Ties always break on `id` so pages never overlap |
+| GET | `/books/:id` | Public | Get one book with its genre and its reviews, newest first. Each review carries only the reviewer `name` |
 | POST | `/books` | Librarian | Create a book. `availableCopies` starts equal to `totalCopies` |
 | PATCH | `/books/:id` | Librarian | Update a book. Changing `totalCopies` shifts `availableCopies` by the same amount |
 | DELETE | `/books/:id` | Librarian | Delete a book. Blocked with `409` while it has reviews |
@@ -226,15 +286,23 @@ library-management-system/
 |-- README.md                          This file
 |
 |-- docs/
-|   |-- postman_collection.json        40 requests covering every endpoint with test scripts
+|   |-- postman_collection.json        43 requests covering every endpoint with test scripts
 |   +-- screenshots/                   Playwright verification captures
+|       |-- booking-confirmation-desktop.png
+|       |-- booking-confirmation-mobile.png
+|       |-- bookings-desktop.png
+|       |-- bookings-mobile.png
 |       |-- catalog-desktop.png
 |       |-- catalog-mobile.png
 |       |-- detail-desktop.png
 |       |-- detail-mobile.png
 |       |-- empty-state-desktop.png
 |       |-- error-state-desktop.png
-|       +-- loading-skeleton-desktop.png
+|       |-- guest-merge-desktop.png
+|       |-- loading-skeleton-desktop.png
+|       |-- login-desktop.png
+|       |-- reading-list-desktop.png
+|       +-- register-mobile.png
 |
 |-- client/                            React 19 + Vite + Tailwind v4 front end
 |   |-- .env.example                   VITE_API_URL template
@@ -250,13 +318,27 @@ library-management-system/
 |   |   +-- favicon.svg
 |   +-- src/
 |       |-- main.jsx                   BrowserRouter wraps App
-|       |-- App.jsx                    Glass navbar and route table
+|       |-- App.jsx                    Providers and the route table
 |       |-- index.css                  Tailwind import, glass utilities and scrollbars
+|       |-- context/
+|       |   |-- AuthContext.jsx        JWT state machine: login, register, logout and guest merge
+|       |   +-- ReadingListContext.jsx Reducer with ADD_BOOK, REMOVE_BOOK and CLEAR_LIST persisted to localStorage
 |       |-- pages/
 |       |   |-- HomePage.jsx           Lifted filter state and catalog layout
 |       |   |-- BookDetail.jsx         GET /books/:id detail view
+|       |   |-- LoginPage.jsx          Controlled login form
+|       |   |-- RegisterPage.jsx       Controlled register form with strength meter
+|       |   |-- ReadingListPage.jsx    Saved books with remove and clear
+|       |   |-- SpaceBookingPage.jsx   Protected study space booking form
 |       |   +-- NotFound.jsx
 |       |-- components/
+|       |   |-- Navbar.jsx             Links, reading list badge, auth controls and phone tab bar
+|       |   |-- ProtectedRoute.jsx     Redirects to /login when there is no token
+|       |   |-- MergeNotice.jsx        Toast for the guest list merge
+|       |   |-- SaveButton.jsx         Save to Reading List and Saved toggle
+|       |   |-- AuthLayout.jsx         Shell for the login and register pages
+|       |   |-- FormField.jsx          Glass input and select with inline errors
+|       |   |-- PasswordField.jsx      Password input with reveal toggle
 |       |   |-- SearchBar.jsx          400ms debounced search
 |       |   |-- GenreFilter.jsx        Animated genre pills
 |       |   |-- SortControls.jsx       Title or author sort with direction toggle
@@ -268,8 +350,12 @@ library-management-system/
 |       |   +-- StateMessage.jsx       Shared error and empty panel
 |       +-- lib/
 |           |-- api.js                 API base URL and error classification
-|           |-- book.js                Cover themes, availability and sorting helpers
-|           +-- filters.js             Filter persistence and defaults
+|           |-- book.js                Cover themes, availability and date helpers
+|           |-- booking.js             Study spaces and booking validation
+|           |-- filters.js             Filter persistence and defaults
+|           |-- jwt.js                 Token decode, expiry check and storage
+|           |-- readingListStorage.js  Per owner list storage and guest merge
+|           +-- validation.js          Login and register rules
 |
 +-- api/                               NestJS application
     |-- .env.example                   Sanitized environment template

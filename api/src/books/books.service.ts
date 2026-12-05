@@ -20,7 +20,7 @@ export class BooksService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: QueryBooksDto) {
-    const { genreId, search } = query;
+    const { genreId, search, sortBy = 'title', sortOrder = 'asc' } = query;
     const page = query.page ?? DEFAULT_PAGE;
     const limit = query.limit ?? DEFAULT_LIMIT;
 
@@ -38,7 +38,8 @@ export class BooksService {
       this.prisma.book.findMany({
         where,
         include: { genre: true },
-        orderBy: [{ title: 'asc' }, { id: 'asc' }],
+        // id is the final tiebreaker so pages never overlap or skip rows
+        orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -54,7 +55,14 @@ export class BooksService {
   async findOne(id: number) {
     const book = await this.prisma.book.findUnique({
       where: { id },
-      include: { genre: true },
+      include: {
+        genre: true,
+        // Only the reviewer name is exposed, never the email or password hash
+        reviews: {
+          orderBy: { createdAt: 'desc' },
+          include: { user: { select: { name: true } } },
+        },
+      },
     });
     if (!book) {
       throw new NotFoundException(`Book ${id} not found`);

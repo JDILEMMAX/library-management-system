@@ -27,12 +27,23 @@ The app runs at `http://localhost:5173`. The API must be running at the address 
 |---|---|
 | `VITE_API_URL` | Base URL of the NestJS API, for example `http://localhost:3000` |
 
+## Routes
+
+| Path | Page | Access |
+|---|---|---|
+| `/` | Catalog with debounced search, genre pills, server side sorting and pagination | Public |
+| `/books/:id` | Book detail with stock meter, save toggle and reviews | Public |
+| `/reading-list` | Saved books | Public |
+| `/login` and `/register` | Auth forms | Public |
+| `/bookings` | Study space booking form | Signed in only |
+
 ## Structure
 
 - `src/main.jsx` wraps the app in `BrowserRouter`
-- `src/App.jsx` holds the glass navbar and the route table
-- `src/pages/` holds `HomePage`, `BookDetail` and `NotFound`
-- `src/components/` holds `SearchBar`, `GenreFilter`, `SortControls`, `BookGrid`, `BookCard` and the shared pieces
-- `src/lib/` holds the API helpers, book helpers and filter persistence
+- `src/App.jsx` nests `AuthProvider` and `ReadingListProvider` around the route table
+- `src/context/` holds `AuthContext` (JWT, profile, login, register, logout, guest merge) and `ReadingListContext` (reducer persisted to `localStorage`)
+- `src/pages/` holds `HomePage`, `BookDetail`, `ReadingListPage`, `LoginPage`, `RegisterPage`, `SpaceBookingPage` and `NotFound`
+- `src/components/` holds `Navbar`, `ProtectedRoute`, `SaveButton`, the form controls, the catalog pieces and the shared state panels
+- `src/lib/` holds the API helpers, token and storage helpers, validation and booking rules
 
-See the root `README.md` for the design decisions, verification table and known limitations.
+See the root `README.md` for the state architecture, verification table and known limitations.

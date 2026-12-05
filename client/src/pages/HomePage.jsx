@@ -56,10 +56,15 @@ export default function HomePage() {
     setPage(1)
   }, [])
 
-  const toggleSortOrder = useCallback(
-    () => setSortOrder((order) => (order === 'asc' ? 'desc' : 'asc')),
-    [],
-  )
+  const handleSortByChange = useCallback((field) => {
+    setSortBy(field)
+    setPage(1)
+  }, [])
+
+  const toggleSortOrder = useCallback(() => {
+    setSortOrder((order) => (order === 'asc' ? 'desc' : 'asc'))
+    setPage(1)
+  }, [])
 
   const retryGenres = useCallback(() => {
     setGenreState({ status: 'loading', genres: [] })
@@ -113,7 +118,7 @@ export default function HomePage() {
           <SortControls
             sortBy={sortBy}
             sortOrder={sortOrder}
-            onSortByChange={setSortBy}
+            onSortByChange={handleSortByChange}
             onToggleOrder={toggleSortOrder}
           />
         </div>

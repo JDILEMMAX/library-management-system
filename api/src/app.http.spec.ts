@@ -88,6 +88,14 @@ describe('HTTP security boundaries', () => {
     await request(app.getHttpServer()).get('/books/not-a-number').expect(400);
   });
 
+  it('accepts only whitelisted sort fields and directions', async () => {
+    await request(app.getHttpServer())
+      .get('/books?sortBy=author&sortOrder=desc')
+      .expect(200);
+    await request(app.getHttpServer()).get('/books?sortBy=isbn').expect(400);
+    await request(app.getHttpServer()).get('/books?sortOrder=up').expect(400);
+  });
+
   it('returns 401 for a write without a token', async () => {
     await request(app.getHttpServer()).post('/books').send(validBook).expect(401);
     await request(app.getHttpServer()).delete('/books/1').expect(401);
