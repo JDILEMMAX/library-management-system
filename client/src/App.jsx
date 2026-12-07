@@ -4,6 +4,7 @@ import Navbar from './components/Navbar'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ReadingListProvider } from './context/ReadingListContext'
+import AdminPage from './pages/AdminPage'
 import BookDetail from './pages/BookDetail'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
@@ -41,6 +42,14 @@ function AppShell() {
               element={
                 <ProtectedRoute>
                   <SpaceBookingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute role="LIBRARIAN">
+                  <AdminPage />
                 </ProtectedRoute>
               }
             />

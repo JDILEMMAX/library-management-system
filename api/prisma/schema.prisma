@@ -13,15 +13,31 @@ enum Role {
   LIBRARIAN
 }
 
+enum BorrowStatus {
+  REQUESTED
+  APPROVED
+  BORROWED
+  RETURNED
+  OVERDUE
+  CANCELLED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
 model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  name      String
-  password  String
-  role      Role     @default(PATRON)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  reviews   Review[]
+  id             Int             @id @default(autoincrement())
+  email          String          @unique
+  name           String
+  password       String
+  role           Role            @default(PATRON)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  reviews        Review[]
+  borrowRequests BorrowRequest[]
+  bookings       Booking[]
 }
 
 model Genre {
@@ -32,18 +48,19 @@ model Genre {
 }
 
 model Book {
-  id              Int      @id @default(autoincrement())
+  id              Int             @id @default(autoincrement())
   title           String
   author          String
-  isbn            String   @unique
-  totalCopies     Int      @default(1)
-  availableCopies Int      @default(1)
+  isbn            String          @unique
+  totalCopies     Int             @default(1)
+  availableCopies Int             @default(1)
   coverImage      String?
   genreId         Int
-  genre           Genre    @relation(fields: [genreId], references: [id])
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  genre           Genre           @relation(fields: [genreId], references: [id])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
   reviews         Review[]
+  borrowRequests  BorrowRequest[]
 }
 
 model Review {
@@ -56,4 +73,55 @@ model Review {
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// A borrow request is a historical record, so the title and author are copied
+// onto it and survive later edits or removal of the catalog entry
+model BorrowRequest {
+  id          Int          @id @default(autoincrement())
+  userId      Int
+  user        User         @relation(fields: [userId], references: [id])
+  bookId      Int
+  book        Book         @relation(fields: [bookId], references: [id])
+  bookTitle   String
+  bookAuthor  String
+  status      BorrowStatus @default(REQUESTED)
+  requestDate DateTime     @default(now())
+  dueDate     DateTime?
+  returnDate  DateTime?
+  fineAmount  Float        @default(0)
+  updatedAt   DateTime     @updatedAt
+
+  @@index([userId, status])
+  @@index([status])
+  @@index([bookId])
+}
+
+model Space {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  kind     String
+  seats    Int
+  floor    String
+  features String[]
+  bookings Booking[]
+}
+
+// date is a calendar day. startTime and endTime are zero padded "HH:MM" strings,
+// which sort in the same order as the times they represent
+model Booking {
+  id        Int           @id @default(autoincrement())
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id])
+  spaceId   Int
+  space     Space         @relation(fields: [spaceId], references: [id])
+  date      DateTime      @db.Date
+  startTime String
+  endTime   String
+  status    BookingStatus @default(CONFIRMED)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([spaceId, date, status])
+  @@index([userId])
 }

@@ -63,3 +63,18 @@ export function parseAuthError(error) {
     fields,
   }
 }
+
+export const authConfig = (token) => ({
+  headers: { Authorization: `Bearer ${token}` },
+})
+
+// One readable sentence for any failed request. Nest sends validation problems as an array
+export function apiMessage(error, fallback = 'Something went wrong. Try again in a moment.') {
+  if (error?.response === undefined) {
+    return `Cannot reach the library server at ${API_URL}. Check that the backend is running.`
+  }
+  const raw = error.response.data?.message
+  const parts = (Array.isArray(raw) ? raw : [raw]).filter((item) => typeof item === 'string')
+  if (error.response.status === 429) return 'Too many requests. Wait a moment and try again.'
+  return parts.length > 0 ? parts.join('. ') : fallback
+}

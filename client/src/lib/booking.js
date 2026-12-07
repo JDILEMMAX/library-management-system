@@ -4,15 +4,6 @@ export const MIN_MINUTES = 30
 export const MAX_MINUTES = 240
 export const MAX_DAYS_AHEAD = 60
 
-// Hardcoded until the spaces API ships next week
-export const SPACES = [
-  { id: 1, name: 'Room A', kind: 'Quiet study room', seats: 4, floor: 'Ground floor', features: ['Whiteboard', 'Power outlets'] },
-  { id: 2, name: 'Room B', kind: 'Group study room', seats: 6, floor: 'Ground floor', features: ['Display screen', 'Whiteboard'] },
-  { id: 3, name: 'Collaboration Pod', kind: 'Open pod', seats: 8, floor: 'First floor', features: ['Display screen', 'Movable seating'] },
-  { id: 4, name: 'Silent Carrel', kind: 'Single desk', seats: 1, floor: 'Second floor', features: ['Silent zone', 'Desk lamp'] },
-  { id: 5, name: 'Media Lab', kind: 'Recording suite', seats: 5, floor: 'Second floor', features: ['Acoustic panels', 'Podcast kit'] },
-]
-
 const pad = (value) => String(value).padStart(2, '0')
 
 // Local calendar date as YYYY-MM-DD. toISOString would shift the day for most time zones
@@ -43,11 +34,12 @@ export function getDuration(form) {
 }
 
 // Returns a field to message map. An empty object means the request is valid
-export function validateBooking(form, now = new Date()) {
+// spaces comes from GET /spaces, so the dropdown and the rule can never disagree
+export function validateBooking(form, now = new Date(), spaces = []) {
   const errors = {}
   const today = formatLocalDate(now)
 
-  if (!SPACES.some((space) => String(space.id) === form.spaceId)) {
+  if (!spaces.some((space) => String(space.id) === form.spaceId)) {
     errors.spaceId = 'Choose a study space'
   }
 

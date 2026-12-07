@@ -12,7 +12,7 @@
 ![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)
 ![PLP Cohort](https://img.shields.io/badge/PLP-Exclusive%20SE%20Cohort-purple?style=flat-square)
 
-*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog | Week 4: State, Auth Flow and Booking UI*
+*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog | Week 4: State, Auth Flow and Booking UI | Week 5: Transactions, Bookings and Admin Console*
 
 </div>
 
@@ -26,7 +26,9 @@ Week 1 established the 3NF data layer. Week 2 adds the full REST surface on top 
 
 Week 3 adds the patron-facing front end in `client/`: a React 19 single page app with a dark glassmorphic design system called Obsidian Cyber-Library. It offers a live catalog grid with debounced search, genre filter pills, title and author sorting, pagination and a full book detail page, all fed by the Week 2 API.
 
-Week 4 adds the global state layer: a `useReducer` reading list that persists to `localStorage`, a JWT auth flow with login, register and logout, a `ProtectedRoute` guard, a merge of a guest's saved books into their account on login and a study space booking form that is ready for the Week 5 API. The API also gained `sortBy` and `sortOrder` on `GET /books` and the reviews on `GET /books/:id`.
+Week 4 adds the global state layer: a `useReducer` reading list that persists to `localStorage`, a JWT auth flow with login, register and logout, a `ProtectedRoute` guard, a merge of a guest's saved books into their account on login and a study space booking form that waited for the Week 5 API. The API also gained `sortBy` and `sortOrder` on `GET /books` and the reviews on `GET /books/:id`.
+
+Week 5 turns the app into a transactional system. Patrons request books from their reading list and a librarian moves each request through a strict lifecycle (requested, approved, borrowed, returned or cancelled) inside Prisma transactions that keep `availableCopies` exact. Late returns are fined by a pure, unit tested `calculateFine` function that never trusts the client. Study rooms are stored in the database, booked through a conflict checked endpoint that answers `409` on any overlap and managed by librarians in a new `/admin` console.
 
 ![Catalog on desktop](docs/screenshots/catalog-desktop.png)
 
@@ -71,6 +73,8 @@ Week 4 adds the global state layer: a `useReducer` reading list that persists to
 | `UsersModule` | `GET /users/profile` for the authenticated account |
 | `GenresModule` | Full CRUD for genres with a derived slug |
 | `BooksModule` | Full CRUD for books with genre filter, case-insensitive search, whitelisted sorting and pagination. The detail route includes reviews with the reviewer name |
+| `BorrowRequestsModule` | Patron requests, the librarian lifecycle with transactional stock changes and the server side fine. Holds the pure `calculateFine` function |
+| `BookingsModule` | Public `GET /spaces`, conflict checked bookings, personal history and the librarian view |
 
 ### Security model
 
@@ -80,6 +84,37 @@ Week 4 adds the global state layer: a `useReducer` reading list that persists to
 - **Guards fail closed.** `RolesGuard` denies the request when no authenticated user is attached.
 - **Login does not leak which emails exist.** Unknown emails and wrong passwords return the same `401` and take comparable time.
 - **Rate limiting.** 100 requests per minute globally, 5 per minute on `POST /auth/login` and 10 per minute on `POST /auth/register`.
+
+### Transactional core (Week 5)
+
+**Borrow lifecycle.** The allowed moves live in one `TRANSITIONS` map in `borrow-requests.service.ts`. Anything else returns `409`.
+
+```
+REQUESTED --> APPROVED --> BORROWED --> RETURNED
+    |             |            |             ^
+    |             |            v             |
+    |             |         OVERDUE ---------+
+    v             v
+CANCELLED     CANCELLED
+```
+
+| Move | Who | Effect inside the transaction |
+|---|---|---|
+| REQUESTED to APPROVED | Librarian | Holds a copy: `availableCopies` goes down by one. A guarded `updateMany` (`availableCopies > 0`) refuses when the shelf is empty |
+| APPROVED to BORROWED | Librarian | Sets `dueDate` to today plus `loanDays` (default 14, allowed 1 to 60) |
+| BORROWED or OVERDUE to RETURNED | Librarian | Sets `returnDate`, computes `fineAmount` with `calculateFine` and gives the copy back |
+| REQUESTED or APPROVED to CANCELLED | Librarian or the owner through `PATCH /borrow-requests/:id` | A cancel from APPROVED gives the held copy back |
+| BORROWED to OVERDUE | Automatic | A sweep before every list call marks loans that are past due. Returning still works from either state |
+
+- **Atomic and race safe.** Each move is one `prisma.$transaction` whose status change is an `updateMany` filtered on the current status. If two librarians act on the same request, the second finds zero rows and gets `409`, so stock can never be credited or debited twice.
+- **Fines are server side only.** `calculateFine(dueDate, returnDate, ratePerDay = 10)` returns the whole days late (rounded up) times the rate. On time it returns `0`. `fineAmount`, `dueDate`, `returnDate` and `userId` in a request body are stripped by the whitelist pipe.
+- **Snapshots.** A request stores `bookTitle` and `bookAuthor` when it is created, so history stays readable if the book is edited later.
+- **Limits.** A patron can hold at most 5 open requests and only one open request per book.
+- **Ownership.** A patron can only cancel their own request. Someone else's request answers `404`, so ids are not revealed.
+
+**Booking conflicts.** Times are `HH:MM` strings. A new slot clashes with an existing CONFIRMED slot in the same room on the same date when `existing.startTime < new.endTime && existing.endTime > new.startTime`. A booking that starts exactly when another ends is allowed. The check and the insert run in one transaction that first takes a per room `pg_advisory_xact_lock`, so two simultaneous requests for the same slot cannot both pass the check. Three parallel identical requests produced one `201` and two `409`. Cancelled bookings never block a slot.
+
+Booking rules (`bookings/booking-rules.ts`): open 08:00 to 20:00, 30 minutes to 4 hours, up to 60 days ahead. A date counts as past only once it has ended in every time zone, so a visitor far ahead of the server clock is never rejected for booking "today".
 
 ---
 
@@ -93,10 +128,11 @@ The client lives in `client/` and talks to the API through `VITE_API_URL` (defau
 |---|---|---|
 | `/` | `HomePage` | Search, genre pills, sort controls and the paginated book grid |
 | `/books/:id` | `BookDetail` | Full metadata, stock meter, save toggle and reviews for one book |
-| `/reading-list` | `ReadingListPage` | Inspect, remove or clear the saved books. Public, so guests can use it |
+| `/reading-list` | `ReadingListPage` | Inspect, remove or clear the saved books and, when signed in, request each one to borrow and track the requests. Public, so guests can use the list |
 | `/login` | `LoginPage` | Controlled form posting to `/auth/login` |
 | `/register` | `RegisterPage` | Controlled form posting to `/auth/register`, then signs in |
-| `/bookings` | `SpaceBookingPage` | **Protected.** Study space request form. Visitors who are logged out go to `/login` and return here afterwards |
+| `/bookings` | `SpaceBookingPage` | **Protected.** Live booking form fed by `GET /spaces`, `409` conflict notice, confirmation and booking history with cancel. Visitors who are logged out go to `/login` and return here afterwards |
+| `/admin` | `AdminPage` | **Librarians only.** Circulation desk: summary stats, borrow request management and every space booking. Patrons see a "Librarian access only" panel |
 | `*` | `NotFound` | Friendly fallback for unknown addresses |
 
 ### Component composition
@@ -116,11 +152,16 @@ main.jsx                BrowserRouter wraps the app
           BookCardSkeleton  placeholders keyed skeleton-slot
           StateMessage  error and empty states
       BookDetail        GET /books/:id, reads the id with useParams(), SaveButton, reviews
-      ReadingListPage   saved books with remove and a two step clear
+      ReadingListPage   saved books with remove and a two step clear, BorrowButton per book
+        BorrowRequestsPanel  GET /borrow-requests with StatusBadge, fine and cancel
       LoginPage         AuthLayout, FormField, PasswordField
       RegisterPage      AuthLayout, FormField, PasswordField, strength meter
-      ProtectedRoute    guards SpaceBookingPage
-        SpaceBookingPage  space dropdown, date and time inputs, confirmation panel
+      ProtectedRoute    guards SpaceBookingPage and, with role="LIBRARIAN", AdminPage
+        SpaceBookingPage  GET /spaces, POST /bookings, conflict notice, confirmation panel
+          BookingHistory  GET /bookings with cancel
+        AdminPage       stats, tabs and a refresh button
+          AdminBorrowRequests  status filters, approve, mark borrowed, mark returned, decline
+          AdminBookings        status and room filters, cancel
 ```
 
 ### State architecture (Week 4)
@@ -129,9 +170,11 @@ main.jsx                BrowserRouter wraps the app
 |---|---|---|
 | Reading list reducer | `context/ReadingListContext.jsx` | `ADD_BOOK` (ignores duplicates), `REMOVE_BOOK`, `CLEAR_LIST` and an internal `HYDRATE`. A persistence effect writes every change to `localStorage` and the initial state is read from it. A `storage` listener keeps several tabs in sync |
 | Auth state machine | `context/AuthContext.jsx` | `guest`, `checking` and `authenticated`. The JWT lives in `localStorage` under `library-auth-token`. A stored token is confirmed with `GET /users/profile` on load and dropped on `401` or when it has expired. Exposes `login`, `register`, `logout` and the merge notice |
-| Route guard | `components/ProtectedRoute.jsx` | Redirects to `/login` and passes the intended location in router state. Shows a short "Checking your session" panel while a stored token is verified |
+| Route guard | `components/ProtectedRoute.jsx` | Redirects to `/login` and passes the intended location in router state. Shows a short "Checking your session" panel while a stored token is verified. With a `role` prop it also shows a "no access" panel to signed in visitors of the wrong role |
 | Storage helpers | `lib/readingListStorage.js` | Per owner slots, input sanitising and the guest merge |
-| Booking rules | `lib/booking.js` | Hardcoded study spaces and the pure `validateBooking` function |
+| Booking rules | `lib/booking.js` | The pure `validateBooking(form, now, spaces)` function. Rooms now come from `GET /spaces` |
+| Server data | `lib/useResource.js` | GET a path with an optional token. Keeps the last good data during a reload, aborts superseded requests and exposes `reload` |
+| Borrow helpers | `lib/borrow.js` | Open statuses, fine estimate for the late banner and due date wording |
 
 How the pieces fit together:
 
@@ -142,7 +185,7 @@ How the pieces fit together:
 - **Frontend protection is a convenience only.** The API guards verify the signature and role on every request.
 - **Logout** runs in one transition together with the navigation to `/`, so a protected page never gets the chance to redirect to `/login` first. A user's list stays in storage for the next login but is hidden once they log out.
 
-Booking form rules: a space is required, the date cannot be in the past or more than 60 days ahead, sessions run between 08:00 and 20:00, the end must be after the start and the length must be between 30 minutes and 4 hours. A valid request shows a confirmation panel with the exact `POST /bookings` payload. Nothing is sent yet because the endpoint arrives in Week 5 and the panel says so.
+Booking form rules: a room is required, the date cannot be in the past or more than 60 days ahead, sessions run between 08:00 and 20:00, the end must be after the start and the length must be between 30 minutes and 4 hours. The client checks these first and the API checks them again. A clash with an existing booking comes back as `409` and the page shows who holds the slot instead of a generic error.
 
 ### Data flow decisions
 
@@ -215,9 +258,38 @@ The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chro
 |---|
 | ![Register mobile](docs/screenshots/register-mobile.png) |
 
+#### Week 5 verification
+
+The same setup, plus the Jest suites and a Postman run against the live API.
+
+| Check | Result |
+|---|---|
+| Unit tests | 119 tests in 10 suites pass. `fine-calculator.spec.ts` covers on time, early, 3 days late (30), a partial day, exactly 24 hours, 30 days, a custom rate, a zero rate, no mutation of inputs and invalid input |
+| Build and lint | `npm run build` in `api/` and `client/` plus `npm run lint` in `client/` all finish clean |
+| Postman | The Spaces and Bookings and Borrow Requests folders ran against the live API. Every status and body assertion passed |
+| Patron borrow flow | Saving a book and pressing Request to borrow created a REQUESTED row. The button turned into the live status badge and the request appeared in the panel |
+| Double booking | Booking Room A from 14:00 to 15:00 succeeded. Booking 14:30 to 15:30 showed "That slot is already taken" naming the existing slot while the browser logged one `409` |
+| Concurrency | Three simultaneous identical booking requests returned one `201` and two `409` |
+| Role boundary | A patron opening `/admin` saw "Librarian access only" and no Admin link. The same token got `403` from `/admin/*` |
+| Librarian lifecycle | Approve, Mark borrowed (due date shown) and Mark returned worked from the console. Stock dropped on approval and returned on return |
+| Fine | A loan backdated by 49 hours was marked OVERDUE by the sweep, showed "Returning now charges 30.00" and was charged 30.00 on return. A client body carrying `fineAmount` was ignored |
+| Responsive | The console and booking pages at 375px had no horizontal overflow and the Admin tab appeared in the phone tab bar for librarians |
+| Console | The only errors were the `409` provoked on purpose and one bug found during this run, a `dateStyle` plus `weekday` mix that made `Intl.DateTimeFormat` throw in the booking history. It was fixed before the commit |
+| Cleanup | All test bookings and requests were deleted and every book's `availableCopies` matched `totalCopies` afterwards |
+
+| Patron requests | Conflict notice | Booking confirmation |
+|---|---|---|
+| ![Borrow requests](docs/screenshots/borrow-requests-desktop.png) | ![Booking conflict](docs/screenshots/booking-conflict-desktop.png) | ![Confirmation](docs/screenshots/booking-confirmation-desktop.png) |
+
+| Admin console | Admin bookings | Patron blocked | Admin on mobile |
+|---|---|---|---|
+| ![Admin console](docs/screenshots/admin-console-desktop.png) | ![Admin bookings](docs/screenshots/admin-bookings-desktop.png) | ![Forbidden](docs/screenshots/admin-forbidden-desktop.png) | ![Admin mobile](docs/screenshots/admin-console-mobile.png) |
+
 ### Known limitations
 
-- Booking requests are validated but not stored or sent. The conflict checking API arrives in Week 5.
+- Overdue status is applied by a sweep when a list is requested, not by a scheduled job. A cron task would keep it current without traffic.
+- Fines are calculated and recorded but there is no payment flow and a librarian cannot waive one.
+- Study rooms are seeded and read only. There is no admin screen for adding rooms.
 - Reading lists live in `localStorage` per browser. They are not synced to the backend, which was the optional stretch goal.
 - The JWT is kept in `localStorage`, which is simple but readable by any script on the page. An httpOnly cookie would need a backend change.
 - Registration needs two requests because the API returns no token on register. The login endpoint allows 5 requests per minute.
@@ -232,6 +304,9 @@ The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chro
    | 1 ------ * Review * ------ 1
                                 |
   Genre 1 --- * Book 1 ---------+
+                  |
+                  | 1 --- * BorrowRequest * --- 1 User
+  Space 1 --- * Booking * --- 1 User
 ```
 
 | Entity | Key Fields | Notes |
@@ -240,6 +315,9 @@ The NestJS API on port 3000 and the Vite client on port 5173 were driven in Chro
 | `Genre` | `id`, `name`, `slug` | Unique slug for URL-safe lookups |
 | `Book` | `id`, `title`, `author`, `isbn`, `coverImage`, `totalCopies`, `availableCopies`, `genreId`, timestamps | FK to Genre. `coverImage` is optional |
 | `Review` | `id`, `rating`, `comment`, `bookId`, `userId`, timestamps | Stretch entity |
+| `BorrowRequest` | `id`, `userId`, `bookId`, `bookTitle`, `bookAuthor`, `status`, `requestDate`, `dueDate`, `returnDate`, `fineAmount`, `updatedAt` | `status` is the `BorrowStatus` enum (REQUESTED, APPROVED, BORROWED, RETURNED, OVERDUE, CANCELLED). Title and author are snapshots. Indexed on `(userId, status)`, `status` and `bookId` |
+| `Space` | `id`, `name` (unique), `kind`, `seats`, `floor`, `features` | Seeded study rooms |
+| `Booking` | `id`, `userId`, `spaceId`, `date`, `startTime`, `endTime`, `status`, timestamps | `date` is a `@db.Date`. Times are `HH:MM` strings. `status` is the `BookingStatus` enum (CONFIRMED, CANCELLED). Indexed on `(spaceId, date, status)` for the overlap check |
 
 ---
 
@@ -261,7 +339,18 @@ All routes live at the root with no global prefix. Write routes require `Authori
 | GET | `/books/:id` | Public | Get one book with its genre and its reviews, newest first. Each review carries only the reviewer `name` |
 | POST | `/books` | Librarian | Create a book. `availableCopies` starts equal to `totalCopies` |
 | PATCH | `/books/:id` | Librarian | Update a book. Changing `totalCopies` shifts `availableCopies` by the same amount |
-| DELETE | `/books/:id` | Librarian | Delete a book. Blocked with `409` while it has reviews |
+| DELETE | `/books/:id` | Librarian | Delete a book. Blocked with `409` while it has reviews or borrow records |
+| POST | `/borrow-requests` | Signed in | Request a book. Body `{ bookId }`. Starts as REQUESTED. `404` unknown book, `409` no copies, duplicate open request or too many open requests |
+| GET | `/borrow-requests` | Signed in | The caller's own requests, newest first |
+| PATCH | `/borrow-requests/:id` | Signed in | Cancel your own request with `{ status: "CANCELLED" }`. Any other status is `403` |
+| GET | `/admin/borrow-requests` | Librarian | Every request with the patron and book stock. Optional `status` filter |
+| PATCH | `/admin/borrow-requests/:id` | Librarian | Move a request along the lifecycle. Body `{ status, loanDays? }`. Illegal moves are `409` |
+| GET | `/spaces` | Public | List the study rooms |
+| POST | `/bookings` | Signed in | Book a room. Body `{ spaceId, date, startTime, endTime }`. `409` on overlap, `400` on rule violations, `404` unknown room |
+| GET | `/bookings` | Signed in | The caller's own bookings with the room |
+| PATCH | `/bookings/:id/cancel` | Signed in | Cancel your own booking. `409` when already cancelled |
+| GET | `/admin/bookings` | Librarian | Every booking with the room and the patron |
+| PATCH | `/admin/bookings/:id/cancel` | Librarian | Cancel any booking |
 
 `GET /books` returns a paginated envelope:
 
@@ -272,7 +361,7 @@ All routes live at the root with no global prefix. Write routes require `Authori
 }
 ```
 
-Error mapping: `400` validation or malformed id, `401` missing or invalid token, `403` wrong role, `404` unknown resource, `409` duplicate email, ISBN or genre and `429` rate limit exceeded.
+Error mapping: `400` validation or malformed id, `401` missing or invalid token, `403` wrong role, `404` unknown resource, `409` duplicate email, ISBN or genre, a booking overlap or an illegal borrow transition and `429` rate limit exceeded.
 
 ---
 
@@ -286,12 +375,18 @@ library-management-system/
 |-- README.md                          This file
 |
 |-- docs/
-|   |-- postman_collection.json        43 requests covering every endpoint with test scripts
+|   |-- postman_collection.json        83 requests covering every endpoint with test scripts
 |   +-- screenshots/                   Playwright verification captures
+|       |-- admin-bookings-desktop.png
+|       |-- admin-console-desktop.png
+|       |-- admin-console-mobile.png
+|       |-- admin-forbidden-desktop.png
 |       |-- booking-confirmation-desktop.png
 |       |-- booking-confirmation-mobile.png
+|       |-- booking-conflict-desktop.png
 |       |-- bookings-desktop.png
 |       |-- bookings-mobile.png
+|       |-- borrow-requests-desktop.png
 |       |-- catalog-desktop.png
 |       |-- catalog-mobile.png
 |       |-- detail-desktop.png
@@ -325,15 +420,21 @@ library-management-system/
 |       |   +-- ReadingListContext.jsx Reducer with ADD_BOOK, REMOVE_BOOK and CLEAR_LIST persisted to localStorage
 |       |-- pages/
 |       |   |-- HomePage.jsx           Lifted filter state and catalog layout
+|       |   |-- AdminPage.jsx          Librarian console: stats, borrow requests and bookings
 |       |   |-- BookDetail.jsx         GET /books/:id detail view
 |       |   |-- LoginPage.jsx          Controlled login form
 |       |   |-- RegisterPage.jsx       Controlled register form with strength meter
-|       |   |-- ReadingListPage.jsx    Saved books with remove and clear
-|       |   |-- SpaceBookingPage.jsx   Protected study space booking form
+|       |   |-- ReadingListPage.jsx    Saved books with borrow requests, remove and clear
+|       |   |-- SpaceBookingPage.jsx   Protected live booking form with conflict notice and history
 |       |   +-- NotFound.jsx
 |       |-- components/
+|       |   |-- AdminBookings.jsx      Librarian booking list with filters and cancel
+|       |   |-- AdminBorrowRequests.jsx Librarian request list with the lifecycle actions
+|       |   |-- BookingHistory.jsx     The patron's own bookings with cancel
+|       |   |-- BorrowButton.jsx       Request to borrow, then the live status
+|       |   |-- BorrowRequestsPanel.jsx The patron's own requests with status and fine
 |       |   |-- Navbar.jsx             Links, reading list badge, auth controls and phone tab bar
-|       |   |-- ProtectedRoute.jsx     Redirects to /login when there is no token
+|       |   |-- ProtectedRoute.jsx     Redirects to /login and can require a role
 |       |   |-- MergeNotice.jsx        Toast for the guest list merge
 |       |   |-- SaveButton.jsx         Save to Reading List and Saved toggle
 |       |   |-- AuthLayout.jsx         Shell for the login and register pages
@@ -347,14 +448,17 @@ library-management-system/
 |       |   |-- BookCardSkeleton.jsx   Shimmering loading card
 |       |   |-- BookCover.jsx          Cover image or generated gradient jacket
 |       |   |-- AvailabilityPill.jsx   Stock status badge
-|       |   +-- StateMessage.jsx       Shared error and empty panel
+|       |   |-- StateMessage.jsx       Shared error and empty panel
+|       |   +-- StatusBadge.jsx        Colored badge for borrow and booking statuses
 |       +-- lib/
-|           |-- api.js                 API base URL and error classification
+|           |-- api.js                 API base URL, auth config and error classification
 |           |-- book.js                Cover themes, availability and date helpers
-|           |-- booking.js             Study spaces and booking validation
+|           |-- booking.js             Booking validation
+|           |-- borrow.js              Open statuses, fine estimate and due date wording
 |           |-- filters.js             Filter persistence and defaults
 |           |-- jwt.js                 Token decode, expiry check and storage
 |           |-- readingListStorage.js  Per owner list storage and guest merge
+|           |-- useResource.js         GET hook with abort and reload
 |           +-- validation.js          Login and register rules
 |
 +-- api/                               NestJS application
@@ -372,13 +476,15 @@ library-management-system/
     |-- tsconfig.build.json            Build specific TS overrides
     |
     |-- prisma/
-    |   |-- schema.prisma              Role enum, User, Genre, Book, Review
-    |   |-- seed.ts                    Idempotent seed: genres, books and test accounts
+    |   |-- schema.prisma              Enums, User, Genre, Book, Review, BorrowRequest, Space, Booking
+    |   |-- seed.ts                    Idempotent seed: genres, books, study spaces and test accounts
     |   +-- migrations/
     |       |-- migration_lock.toml
     |       |-- 20261116235746_init/
     |       |   +-- migration.sql
-    |       +-- 20261203145407_add_user_password_and_book_cover/
+    |       |-- 20261203145407_add_user_password_and_book_cover/
+    |       |   +-- migration.sql
+    |       +-- 20261207114237_add_borrows_and_bookings/
     |           +-- migration.sql
     |
     |-- src/
@@ -430,6 +536,28 @@ library-management-system/
     |   |       |-- create-book.dto.ts
     |   |       |-- update-book.dto.ts
     |   |       +-- query-books.dto.ts
+    |   |
+    |   |-- borrow-requests/
+    |   |   |-- borrow-requests.module.ts
+    |   |   |-- borrow-requests.controller.ts  Patron routes and the librarian routes
+    |   |   |-- borrow-requests.service.ts     Lifecycle map, transactions, stock guards and fines
+    |   |   |-- borrow-requests.service.spec.ts
+    |   |   |-- fine-calculator.ts             Pure calculateFine function
+    |   |   |-- fine-calculator.spec.ts
+    |   |   +-- dto/
+    |   |       |-- create-borrow-request.dto.ts
+    |   |       |-- query-borrow-requests.dto.ts
+    |   |       +-- update-borrow-status.dto.ts
+    |   |
+    |   |-- bookings/
+    |   |   |-- bookings.module.ts
+    |   |   |-- bookings.controller.ts         Spaces, patron bookings and librarian bookings
+    |   |   |-- bookings.service.ts            Advisory lock, overlap check and cancel
+    |   |   |-- bookings.service.spec.ts
+    |   |   |-- booking-rules.ts               Pure time window rules
+    |   |   |-- booking-rules.spec.ts
+    |   |   +-- dto/
+    |   |       +-- create-booking.dto.ts
     |   |
     |   |-- common/
     |   |   |-- parse-id.pipe.ts       Positive 32-bit integer route param
@@ -491,11 +619,11 @@ npx prisma generate
 npx prisma migrate dev
 ```
 
-Use `npx prisma migrate deploy` instead on a shared or production database.
+The Week 5 migration is named `add_borrows_and_bookings`. Use `npx prisma migrate deploy` instead on a shared or production database.
 
 ### 6. Seed the database
 
-Inserts 5 genres, 16 books and two test accounts. Safe to re-run:
+Inserts 5 genres, 16 books, 5 study spaces and two test accounts. Safe to re-run:
 
 ```bash
 npx prisma db seed
@@ -567,9 +695,11 @@ These passwords are for local development only. When `NODE_ENV=production` the s
 
 1. Import `docs/postman_collection.json`.
 2. Start the API and seed the database.
-3. Run the folders in order: Health, Auth, Users, Genres then Books. Login requests store the tokens and create requests store the ids that later requests use.
+3. Run the folders in order: Health, Auth, Users, Genres, Books, Spaces and Bookings then Borrow Requests. Login requests store the tokens and create requests store the ids that later requests use.
 
 Each request carries test scripts that assert the status code and the main security properties, for example that a patron receives `403` on a write route and that no response contains a password.
+
+The Week 5 folders assert the overlap `409`, the back to back booking that is allowed, each validation `400`, ownership `404`, the full borrow lifecycle with the stock arithmetic before and after plus the rule that a client supplied `fineAmount` is ignored. The booking date is generated in a pre-request script so reruns never meet old data. Both folders clean up after themselves.
 
 The login route allows 5 requests per minute. Re-running the whole collection within a minute can return `429`, which is the rate limiter working as intended.
 

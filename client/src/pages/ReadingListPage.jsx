@@ -2,20 +2,24 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, BookMarked, LogIn, Trash2, X } from 'lucide-react'
 import BookCover from '../components/BookCover'
+import BorrowButton from '../components/BorrowButton'
+import BorrowRequestsPanel from '../components/BorrowRequestsPanel'
 import StateMessage from '../components/StateMessage'
 import { useAuth } from '../context/AuthContext'
 import { useReadingList } from '../context/ReadingListContext'
 import { formatDate } from '../lib/book'
+import { useResource } from '../lib/useResource'
 
 const CONFIRM_WINDOW_MS = 4000
 
-function ReadingListItem({ book, index, onRemove }) {
+function ReadingListItem({ book, index, onRemove, action }) {
   return (
     <li
       data-testid="reading-list-item"
       style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
-      className="glass group flex items-center gap-4 rounded-2xl p-3 pr-4 animate-fade-up transition-colors hover:border-cyan-500/30 sm:gap-5 sm:p-4"
+      className="glass group flex flex-col gap-3 rounded-2xl p-3 pr-4 animate-fade-up transition-colors hover:border-cyan-500/30 sm:p-4"
     >
+      <div className="flex items-center gap-4 sm:gap-5">
       <Link
         to={`/books/${book.id}`}
         className="flex min-w-0 flex-1 items-center gap-4 sm:gap-5"
@@ -53,6 +57,8 @@ function ReadingListItem({ book, index, onRemove }) {
       >
         <X className="size-4" aria-hidden="true" />
       </button>
+      </div>
+      <div className="border-t border-slate-800/80 pt-3">{action}</div>
     </li>
   )
 }
@@ -60,7 +66,8 @@ function ReadingListItem({ book, index, onRemove }) {
 export default function ReadingListPage() {
   const navigate = useNavigate()
   const { readingList, count, removeBook, clearList } = useReadingList()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, token } = useAuth()
+  const borrow = useResource(isAuthenticated ? '/borrow-requests' : null, token)
   // Clearing needs a second click so a stray tap cannot wipe the list
   const [confirming, setConfirming] = useState(false)
 
@@ -79,15 +86,28 @@ export default function ReadingListPage() {
     setConfirming(false)
   }
 
+  const requestsPanel = isAuthenticated && (
+    <BorrowRequestsPanel
+      requests={borrow.data}
+      loading={borrow.loading}
+      error={borrow.error}
+      token={token}
+      onChanged={borrow.reload}
+    />
+  )
+
   if (count === 0) {
     return (
-      <StateMessage
-        tone="empty"
-        icon={BookMarked}
-        title="Your reading list is empty"
-        description="Tap the bookmark on any book to save it here. Your list stays on this device between visits."
-        actions={[{ label: 'Browse the catalog', onClick: () => navigate('/'), primary: true }]}
-      />
+      <div className="space-y-12">
+        <StateMessage
+          tone="empty"
+          icon={BookMarked}
+          title="Your reading list is empty"
+          description="Tap the bookmark on any book to save it here. Your list stays on this device between visits."
+          actions={[{ label: 'Browse the catalog', onClick: () => navigate('/'), primary: true }]}
+        />
+        {requestsPanel}
+      </div>
     )
   }
 
@@ -143,9 +163,35 @@ export default function ReadingListPage() {
 
       <ul className="grid gap-3 lg:grid-cols-2">
         {books.map((book, index) => (
-          <ReadingListItem key={book.id} book={book} index={index} onRemove={removeBook} />
+          <ReadingListItem
+            key={book.id}
+            book={book}
+            index={index}
+            onRemove={removeBook}
+            action={
+              isAuthenticated ? (
+                <BorrowButton
+                  book={book}
+                  requests={borrow.data}
+                  token={token}
+                  onChanged={borrow.reload}
+                />
+              ) : (
+                <Link
+                  to="/login"
+                  state={{ from: { pathname: '/reading-list' } }}
+                  className="press inline-flex items-center gap-1.5 text-sm font-semibold text-cyan-300 hover:text-cyan-200"
+                >
+                  <LogIn className="size-4" aria-hidden="true" />
+                  Log in to request this book
+                </Link>
+              )
+            }
+          />
         ))}
       </ul>
+
+      {requestsPanel}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { startTransition } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { BookMarked, CalendarClock, Library, LogIn, LogOut, UserPlus } from 'lucide-react'
+import { BookMarked, CalendarClock, Library, LogIn, LogOut, ShieldCheck, UserPlus } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useReadingList } from '../context/ReadingListContext'
 
@@ -9,6 +9,9 @@ const LINKS = [
   { to: '/reading-list', label: 'Reading List', icon: BookMarked },
   { to: '/bookings', label: 'Space Booking', icon: CalendarClock },
 ]
+
+// Only librarians see this link. The /admin route and the API enforce the role separately
+const ADMIN_LINK = { to: '/admin', label: 'Admin', icon: ShieldCheck }
 
 function CountBadge({ count }) {
   if (count === 0) return null
@@ -144,6 +147,8 @@ function AuthControls() {
 export default function Navbar() {
   const { pathname } = useLocation()
   const { count } = useReadingList()
+  const { user } = useAuth()
+  const links = user?.role === 'LIBRARIAN' ? [...LINKS, ADMIN_LINK] : LINKS
 
   // The catalog stays highlighted while browsing a single book
   const isActive = (to) => (to === '/' ? pathname === '/' || pathname.startsWith('/books/') : pathname === to)
@@ -171,7 +176,7 @@ export default function Navbar() {
           </Link>
 
           <div className="hidden items-center gap-1 md:flex">
-            {LINKS.map(({ to, label }) => (
+            {links.map(({ to, label }) => (
               <DesktopLink
                 key={to}
                 to={to}
@@ -191,7 +196,7 @@ export default function Navbar() {
         aria-label="Sections"
         className="glass-strong fixed inset-x-0 bottom-0 z-40 flex rounded-none border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        {LINKS.map(({ to, label, icon }) => (
+        {links.map(({ to, label, icon }) => (
           <TabLink
             key={to}
             to={to}

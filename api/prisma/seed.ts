@@ -142,6 +142,15 @@ const books = [
   },
 ];
 
+// The same rooms the booking form offered before it was wired to the API
+const spaces = [
+  { name: 'Room A', kind: 'Quiet study room', seats: 4, floor: 'Ground floor', features: ['Whiteboard', 'Power outlets'] },
+  { name: 'Room B', kind: 'Group study room', seats: 6, floor: 'Ground floor', features: ['Display screen', 'Whiteboard'] },
+  { name: 'Collaboration Pod', kind: 'Open pod', seats: 8, floor: 'First floor', features: ['Display screen', 'Movable seating'] },
+  { name: 'Silent Carrel', kind: 'Single desk', seats: 1, floor: 'Second floor', features: ['Silent zone', 'Desk lamp'] },
+  { name: 'Media Lab', kind: 'Recording suite', seats: 5, floor: 'Second floor', features: ['Acoustic panels', 'Podcast kit'] },
+];
+
 const BCRYPT_ROUNDS = 12;
 
 const accounts = [
@@ -213,6 +222,20 @@ async function main() {
     });
   }
 
+  console.log('Seeding study spaces...');
+  for (const space of spaces) {
+    await prisma.space.upsert({
+      where: { name: space.name },
+      update: {
+        kind: space.kind,
+        seats: space.seats,
+        floor: space.floor,
+        features: space.features,
+      },
+      create: space,
+    });
+  }
+
   console.log('Seeding users...');
   for (const account of await buildAccounts()) {
     await prisma.user.upsert({
@@ -224,7 +247,7 @@ async function main() {
   }
 
   console.log(
-    `Seed complete: ${genres.length} genres, ${books.length} books, ${accounts.length} users.`,
+    `Seed complete: ${genres.length} genres, ${books.length} books, ${spaces.length} spaces, ${accounts.length} users.`,
   );
 }
 

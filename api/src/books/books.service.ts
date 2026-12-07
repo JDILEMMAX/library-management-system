@@ -123,7 +123,7 @@ export class BooksService {
       }
       if (isPrismaError(error, 'P2003')) {
         throw new ConflictException(
-          'Book has reviews and cannot be deleted',
+          'Book has reviews or borrow records and cannot be deleted',
         );
       }
       throw error;
