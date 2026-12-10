@@ -30,7 +30,8 @@ I followed the team workflow on a one person team: short lived `feature/*` branc
 | [#1](https://github.com/JDILEMMAX/library-management-system/pull/1) | `feature/book-reviews` | I designed `POST /books/:id/reviews` and `DELETE /reviews/:id` with a unique `(bookId, userId)` index so one reader cannot review a book twice. I built the rating summary, the accessible star picker and the review form on `BookDetail` |
 | [#2](https://github.com/JDILEMMAX/library-management-system/pull/2) | `feature/weekly-booking-calendar` | I implemented `GET /bookings/availability`, a public feed that returns booked time ranges with no personal data. I built the 7 day half hour grid on `SpaceBookingPage` that pre-fills the booking form |
 | [#3](https://github.com/JDILEMMAX/library-management-system/pull/3) | `feature/capstone-tests-and-docs` | I wrote the Supertest end to end suites on an in memory database and the review unit tests. I extended the Postman collection to 106 requests and updated the architecture document. I also wrote this file and `DEPLOYMENT.md` |
-| #4 | `feature/capstone-finalize` | I deployed the API to Render and the client to Vercel. I restricted CORS to the client origin with `CLIENT_ORIGIN` and added the `vercel.json` rewrite. I updated the README with the live URLs and UN SDG 4 alignment and completed the deployment notes |
+| [#4](https://github.com/JDILEMMAX/library-management-system/pull/4) | `feature/capstone-finalize` | I deployed the API to Render and the client to Vercel. I restricted CORS to the client origin with `CLIENT_ORIGIN` and added the `vercel.json` rewrite. I updated the README with the live URLs and UN SDG 4 alignment and completed the deployment notes |
+| #5 | `feature/live-audit-docs` | I audited the live site in a browser, cleaned up the test rows and recorded the results in `DEPLOYMENT.md` and the README |
 
 ### Decisions I made and would defend
 
@@ -51,9 +52,10 @@ I followed the team workflow on a one person team: short lived `feature/*` branc
 | `npm run lint` and `npm run build` in `client/` | Clean |
 | Postman collection | 106 requests and 148 assertions passed against the live API |
 | Playwright MCP | Both new features verified at 1280px and 375px with no unexpected console errors |
+| Live audit | The full flow passed on the Vercel and Render deployment with zero CORS errors. Details in `DEPLOYMENT.md` |
 
 ## How the work was done
 
 I own the architecture, the API contracts, the edge case requirements and the review of every change. I wrote the weekly briefs, decided the data model, the guard layout, the booking and review rules and what each test must prove. I read every diff, ran the checks above and merged each Pull Request myself.
 
-I used AI coding assistants as secondary execution tools. They turned my written specifications into code, drafted tests and ran verification passes. They did not choose the design and nothing reached `main` without my review. The weekly briefs live in a local, Git ignored `misc/` folder.
+I used AI coding assistants as secondary execution tools. They turned my written specifications into code, drafted tests and ran verification passes. They did not choose the design and nothing reached `main` without my review.
