@@ -2,14 +2,12 @@
 
 How the Library Management System is shipped: the NestJS API on **Render**, the React client on **Vercel** and PostgreSQL on **Supabase**.
 
-> **Status: not deployed yet.** The commands and settings below are ready. The live URLs, the notes from the first deployment and the issue log are filled in after the live deployment.
-
 ## Live URLs
 
 | Part | Platform | URL |
 |---|---|---|
-| Client | Vercel | `TO BE ADDED AFTER DEPLOYMENT` |
-| API | Render | `TO BE ADDED AFTER DEPLOYMENT` |
+| Client | Vercel | [lib-management-system-client.vercel.app](https://lib-management-system-client.vercel.app) |
+| API | Render | [lib-management-system-api.onrender.com](https://lib-management-system-api.onrender.com) |
 | Database | Supabase PostgreSQL | Private, reached only through the API |
 
 ## How the pieces connect
@@ -38,6 +36,7 @@ flowchart LR
 | `DATABASE_URL` | Transaction pooler string, port `6543`, with `pgbouncer=true` | Runtime connection |
 | `DIRECT_URL` | Session pooler string, port `5432` | Used only by `prisma migrate deploy` |
 | `JWT_SECRET` | A fresh random value | The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` and never reuse the development secret |
+| `CLIENT_ORIGIN` | `https://lib-management-system-client.vercel.app` | Comma separated list of origins allowed to call the API from a browser. No trailing slash. When it is unset the API allows every origin, which is only right for local development |
 | `NODE_VERSION` | An LTS release of 20.19 or higher | Render reads it when choosing the Node version |
 | `SEED_LIBRARIAN_PASSWORD` | A strong password | Only when seeding. `NODE_ENV` is `production` at runtime on Render and the seed refuses to run without it |
 | `SEED_PATRON_PASSWORD` | A strong password | Same as above |
@@ -64,7 +63,7 @@ Create a **Web Service** from the GitHub repository and use these settings.
 
 Why each command matters:
 
-- `npx prisma generate` is required in the build. The Prisma Client is generated code that is not committed, and without it the service crashes on startup.
+- `npx prisma generate` is required in the build. The Prisma Client is generated code that is not committed. Without it the service crashes on startup.
 - `npx prisma migrate deploy` applies the committed migrations without prompting and never resets data. Use it in production and keep `migrate dev` for local work.
 - `node dist/main.js` runs the compiled output from `nest build`, not the TypeScript source.
 
@@ -90,20 +89,24 @@ Import the same repository as a new project.
 | Root Directory | `client` |
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
-| Environment Variable | `VITE_API_URL` set to the Render URL |
+| Environment Variable | `VITE_API_URL` set to `https://lib-management-system-api.onrender.com` |
 
-## Two changes that go with the first deployment
+`client/vercel.json` is committed and live. It rewrites every path to `/index.html` so a refresh on a deep link such as `/books/7` loads the app instead of a Vercel `404`.
 
-These are small code changes made when the real URLs exist, so the repository always matches what is live.
+## Production configuration in the repository
 
-1. **Restrict CORS.** `configureApp` in `api/src/app.setup.ts` currently calls `app.enableCors()`, which allows every origin. In production it should allow only the Vercel URL, read from an environment variable such as `CLIENT_ORIGIN`.
-2. **Single page app rewrite.** Add `client/vercel.json` with a rewrite of every path to `/index.html`. Without it, refreshing a deep link such as `/books/7` or `/admin` returns a `404` because Vercel looks for a file at that path.
+Two small changes were made once the real URLs existed, so the repository matches what is live.
+
+1. **CORS is restricted by `CLIENT_ORIGIN`.** `configureApp` in `api/src/app.setup.ts` reads the variable as a comma separated list and passes it to `enableCors`. Set it on Render to the Vercel URL. A request from any other origin gets no `Access-Control-Allow-Origin` header and the browser blocks it. Unset, every origin is allowed, which keeps local development and the end to end tests simple. `api/test/cors.e2e-spec.ts` covers both modes.
+2. **Single page app rewrite.** `client/vercel.json` sends every path to `/index.html`.
 
 ```json
 {
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }
 ```
+
+After changing `CLIENT_ORIGIN` Render restarts the service by itself. After changing `VITE_API_URL` Vercel needs a new deployment because Vite reads it at build time.
 
 ## Verify a deployment
 
@@ -134,14 +137,21 @@ Then walk the flows in a browser at `CLIENT_URL`:
 
 ## Deployment notes and issues resolved
 
-To be completed after the live deployment. Each row records a real problem met while deploying and how it was fixed.
-
 | Area | Symptom | Cause | Fix |
 |---|---|---|---|
-| | | | |
+| Vercel | Refreshing or opening `/books/7` directly returned `404 NOT_FOUND` while the home page loaded | Vercel looked for a file at that path and the app is a single page app with client side routes | Added `client/vercel.json` with a rewrite of `/(.*)` to `/index.html` |
+| CORS | The live API answered `Access-Control-Allow-Origin: *` to a request from an unrelated origin | `enableCors()` had no allow list, so every origin was accepted | `configureApp` now restricts CORS to `CLIENT_ORIGIN`. The variable is set on Render after this change is merged |
+| Database | A new empty database would have needed the seed | Production reuses the Supabase project that already holds the seeded genres, books, rooms and accounts | No second seed was needed. The migrations are applied by the start command and the seed is idempotent, so it never overwrites a password if it is ever re-run |
+
+### Reusing the seeded Supabase database
+
+The API on Render points `DATABASE_URL` and `DIRECT_URL` at the same Supabase project that development used, so the 5 genres, 16 books, 5 rooms and two accounts were already in place. Every earlier verification run deleted its own test rows, which left the database at its seeded baseline. The trade off is that development and production share data. If this ever carries real members, give production its own project and run `npx prisma migrate deploy` followed by `npx prisma db seed` against it.
 
 ## Deployment log
 
 | Date | Step | Outcome |
 |---|---|---|
-| | | |
+| 2026-12-10 | API running on Render from `api/` with the build and start commands above | Live. `GET /`, `GET /spaces` and `GET /books` answer `200` and `GET /users/profile` answers `401` without a token |
+| 2026-12-10 | Client running on Vercel from `client/` with `VITE_API_URL` set | Live. The home page answers `200` |
+| 2026-12-10 | Command line probe before the production hardening change | Deep link `404` and open CORS found. Both are addressed by the changes above |
+| After merge | Set `CLIENT_ORIGIN` on Render, then audit the live site in a browser | Recorded in the final audit |

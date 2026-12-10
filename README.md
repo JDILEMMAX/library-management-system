@@ -12,9 +12,23 @@
 ![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)
 ![PLP Cohort](https://img.shields.io/badge/PLP-Exclusive%20SE%20Cohort-purple?style=flat-square)
 
-*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog | Week 4: State, Auth Flow and Booking UI | Week 5: Transactions, Bookings and Admin Console*
+*Power Learn Project - Exclusive Software Engineering Cohort | Week 1: Data Layer | Week 2: Complete Backend | Week 3: React Catalog | Week 4: State, Auth Flow and Booking UI | Week 5: Transactions, Bookings and Admin Console | Week 6: Reviews, Calendar, Tests and Deployment*
 
 </div>
+
+---
+
+## Live Deployment
+
+| Part | Platform | URL |
+|---|---|---|
+| **Client** | Vercel | [lib-management-system-client.vercel.app](https://lib-management-system-client.vercel.app) |
+| **API** | Render | [lib-management-system-api.onrender.com](https://lib-management-system-api.onrender.com) |
+| **Database** | Supabase PostgreSQL | Private, reached only through the API |
+
+The Render free tier sleeps when idle, so the first request after a pause can take a little while to wake. Setup, environment variables and the issues met while deploying are in [DEPLOYMENT.md](DEPLOYMENT.md). Who built what is in [CONTRIBUTIONS.md](CONTRIBUTIONS.md).
+
+The seeded demo accounts are listed under [Seeded test accounts](#seeded-test-accounts).
 
 ---
 
@@ -29,6 +43,12 @@ Week 3 adds the patron-facing front end in `client/`: a React 19 single page app
 Week 4 adds the global state layer: a `useReducer` reading list that persists to `localStorage`, a JWT auth flow with login, register and logout, a `ProtectedRoute` guard, a merge of a guest's saved books into their account on login and a study space booking form that waited for the Week 5 API. The API also gained `sortBy` and `sortOrder` on `GET /books` and the reviews on `GET /books/:id`.
 
 Week 5 turns the app into a transactional system. Patrons request books from their reading list and a librarian moves each request through a strict lifecycle (requested, approved, borrowed, returned or cancelled) inside Prisma transactions that keep `availableCopies` exact. Late returns are fined by a pure, unit tested `calculateFine` function that never trusts the client. Study rooms are stored in the database, booked through a conflict checked endpoint that answers `409` on any overlap and managed by librarians in a new `/admin` console.
+
+Week 6 closes the capstone. Readers can rate and review books (one review per reader, enforced by a unique database index) and see the average as stars. The booking page gains a weekly calendar fed by a public, privacy safe availability endpoint. A click on an open slot pre-fills the booking form. The API is covered by 135 unit tests and 90 end to end Supertest tests that need no database, the Postman collection grows to 106 requests and the system is deployed on Render and Vercel with CORS restricted to the client origin.
+
+### UN SDG 4: Quality Education
+
+This project supports [Sustainable Development Goal 4](https://sdgs.un.org/goals/goal4) (inclusive and equitable quality education and lifelong learning). A library is a learning commons. The catalog makes books easy to find and see as available. Reviews let readers guide each other to useful titles. Study room booking with a visible weekly calendar gives students a quiet place to learn without double booking. Everything runs on free tier hosting and a responsive, keyboard friendly interface, so a small or under-resourced library could run it.
 
 ![Catalog on desktop](docs/screenshots/catalog-desktop.png)
 
@@ -66,7 +86,8 @@ flowchart LR
         Fine>"calculateFine<br/>pure function"]
         Auth["Auth Service<br/>bcrypt and JWT issue"]
         Catalog["Catalog Service<br/>books, genres, search"]
-        Booking["Bookings Service<br/>advisory lock and overlap check"]
+        Booking["Bookings Service<br/>advisory lock, overlap check, availability"]
+        Reviews["Reviews Service<br/>one per reader"]
         Borrow["Borrow Lifecycle<br/>guarded transactions and stock"]
     end
 
@@ -95,7 +116,8 @@ flowchart LR
     %% Domain routing
     Pipe -- "register, login" ---> Auth
     Pipe -- "GET /books,<br/>/genres" ---> Catalog
-    Pipe -- "POST /bookings,<br/>409 on overlap" ---> Booking
+    Pipe -- "POST /bookings,<br/>409 on overlap,<br/>GET /bookings/availability" ---> Booking
+    Pipe -- "POST /books/:id/reviews<br/>409 on duplicate" ---> Reviews
     Pipe -- "PATCH /admin/<br/>borrow-requests" ---> Borrow
     Fine -. "fineAmount on return" .-> Borrow
 
@@ -103,6 +125,7 @@ flowchart LR
     Auth --> Prisma
     Catalog --> Prisma
     Booking -- "pg_advisory_xact_lock" --> Prisma
+    Reviews --> Prisma
     Borrow -- "prisma.$transaction" --> Prisma
     Prisma == "Runtime: DATABASE_URL" ===> TxPool
     Prisma -. "Migrations: DIRECT_URL" .-> SessPool
@@ -118,7 +141,7 @@ flowchart LR
     class Visitor userNode;
     class UI,Guard,AuthCtx,ListCtx,Store,Client default;
     class Throttle,Jwt,Roles,Pipe highlight;
-    class Auth,Catalog,Booking,Borrow,Fine highlight;
+    class Auth,Catalog,Booking,Borrow,Fine,Reviews highlight;
     class Prisma,TxPool,SessPool,PG target;
 
     style Browser fill:transparent,stroke:#0ea5e9,stroke-width:2px,stroke-dasharray: 5 5,color:#38bdf8
@@ -137,7 +160,8 @@ Public routes such as `GET /books` skip the JWT and role guards. The runtime cli
 | `GenresModule` | Full CRUD for genres with a derived slug |
 | `BooksModule` | Full CRUD for books with genre filter, case-insensitive search, whitelisted sorting and pagination. The detail route includes reviews with the reviewer name |
 | `BorrowRequestsModule` | Patron requests, the librarian lifecycle with transactional stock changes and the server side fine. Holds the pure `calculateFine` function |
-| `BookingsModule` | Public `GET /spaces`, conflict checked bookings, personal history and the librarian view |
+| `BookingsModule` | Public `GET /spaces`, conflict checked bookings, personal history, the librarian view and the public `GET /bookings/availability` feed |
+| `ReviewsModule` | `POST /books/:id/reviews` and `DELETE /reviews/:id`. One review per reader, enforced by a unique `(bookId, userId)` index |
 
 ### Security model
 
@@ -146,6 +170,8 @@ Public routes such as `GET /books` skip the JWT and role guards. The runtime cli
 - **Tokens are re-checked against the database.** `JwtStrategy.validate()` loads the account on every guarded request, so a deleted or demoted user loses access immediately instead of when the token expires (1 hour).
 - **Guards fail closed.** `RolesGuard` denies the request when no authenticated user is attached.
 - **Login does not leak which emails exist.** Unknown emails and wrong passwords return the same `401` and take comparable time.
+- **CORS is an allow list in production.** When `CLIENT_ORIGIN` is set (comma separated) only those origins may call the API from a browser. Unset, every origin is allowed for local development.
+- **Availability exposes no personal data.** The public feed selects only `date`, `startTime` and `endTime`.
 - **Rate limiting.** 100 requests per minute globally, 5 per minute on `POST /auth/login` and 10 per minute on `POST /auth/register`.
 
 ### Transactional core (Week 5)
@@ -168,11 +194,11 @@ The client lives in `client/` and talks to the API through `VITE_API_URL` (defau
 | Path | Component | Purpose |
 |---|---|---|
 | `/` | `HomePage` | Search, genre pills, sort controls and the paginated book grid |
-| `/books/:id` | `BookDetail` | Full metadata, stock meter, save toggle and reviews for one book |
+| `/books/:id` | `BookDetail` | Full metadata, stock meter, save toggle, the rating summary and reviews with a star picker form for signed-in readers |
 | `/reading-list` | `ReadingListPage` | Inspect, remove or clear the saved books and, when signed in, request each one to borrow and track the requests. Public, so guests can use the list |
 | `/login` | `LoginPage` | Controlled form posting to `/auth/login` |
 | `/register` | `RegisterPage` | Controlled form posting to `/auth/register`, then signs in |
-| `/bookings` | `SpaceBookingPage` | **Protected.** Live booking form fed by `GET /spaces`, `409` conflict notice, confirmation and booking history with cancel. Visitors who are logged out go to `/login` and return here afterwards |
+| `/bookings` | `SpaceBookingPage` | **Protected.** Live booking form fed by `GET /spaces`, a weekly availability calendar that pre-fills the form, `409` conflict notice, confirmation and booking history with cancel. Visitors who are logged out go to `/login` and return here afterwards |
 | `/admin` | `AdminPage` | **Librarians only.** Circulation desk: summary stats, borrow request management and every space booking. Patrons see a "Librarian access only" panel |
 | `*` | `NotFound` | Friendly fallback for unknown addresses |
 
@@ -275,10 +301,31 @@ The same setup, plus the Jest suites and a Postman run against the live API.
 |---|---|---|---|
 | ![Admin console](docs/screenshots/admin-console-desktop.png) | ![Admin bookings](docs/screenshots/admin-bookings-desktop.png) | ![Forbidden](docs/screenshots/admin-forbidden-desktop.png) | ![Admin mobile](docs/screenshots/admin-console-mobile.png) |
 
+#### Week 6 verification
+
+| Check | Result |
+|---|---|
+| Unit tests | 135 tests in 11 suites pass, including the review rules and the availability shape |
+| End to end tests | 90 tests in 5 suites drive the real `AppModule` through Supertest over an in memory database: `401` without a token, `403` on librarian routes, validation `400`, booking overlap `409`, the borrow lifecycle with exact stock, server side fines, one review per reader and the CORS allow list. No network and no production data |
+| Mutation check | Six risky rules were broken on purpose (roles guard, admin guard, overlap check, fine rounding, review ownership, duplicate review mapping) and the suite failed each time |
+| Postman | 106 requests and 148 assertions passed against the API, including the Reviews folder and the availability requests |
+| Reviews | The rating summary shows the average with fractional star fill. The star picker is keyboard accessible and a second review of the same book is refused with `409`. Authors and librarians can delete |
+| Calendar | The 7 day half hour grid marks booked slots, never exposes who booked them and a click on an open slot pre-fills the date and start time of the form |
+| Responsive | Both features were checked at 1280px and 375px with no horizontal overflow and no unexpected console errors |
+
+| Reviews | Rating summary | Review form on mobile |
+|---|---|---|
+| ![Reviews](docs/screenshots/reviews-desktop.png) | ![Summary](docs/screenshots/reviews-summary-desktop.png) | ![Review form mobile](docs/screenshots/reviews-form-mobile.png) |
+
+| Weekly calendar | Calendar on mobile | Pre-filled form on mobile |
+|---|---|---|
+| ![Calendar](docs/screenshots/calendar-desktop.png) | ![Calendar mobile](docs/screenshots/calendar-mobile.png) | ![Prefill mobile](docs/screenshots/calendar-prefill-mobile.png) |
+
 ### Known limitations
 
 - Overdue status is applied by a sweep when a list is requested, not by a scheduled job. A cron task would keep it current without traffic.
 - Fines are calculated and recorded but there is no payment flow and a librarian cannot waive one.
+- Development and the live site share one Supabase project. A real deployment with members should use a separate production database.
 - Study rooms are seeded and read only. There is no admin screen for adding rooms.
 - Reading lists live in `localStorage` per browser. They are not synced to the backend, which was the optional stretch goal.
 - The JWT is kept in `localStorage`, which is simple but readable by any script on the page. An httpOnly cookie would need a backend change.
@@ -304,7 +351,7 @@ The same setup, plus the Jest suites and a Postman run against the live API.
 | `User` | `id`, `email`, `name`, `password`, `role`, timestamps | Role default: PATRON. `password` holds a bcrypt hash |
 | `Genre` | `id`, `name`, `slug` | Unique slug for URL-safe lookups |
 | `Book` | `id`, `title`, `author`, `isbn`, `coverImage`, `totalCopies`, `availableCopies`, `genreId`, timestamps | FK to Genre. `coverImage` is optional |
-| `Review` | `id`, `rating`, `comment`, `bookId`, `userId`, timestamps | Stretch entity |
+| `Review` | `id`, `rating`, `comment`, `bookId`, `userId`, timestamps | `rating` is 1 to 5. Unique on `(bookId, userId)` so each reader reviews a book once |
 | `BorrowRequest` | `id`, `userId`, `bookId`, `bookTitle`, `bookAuthor`, `status`, `requestDate`, `dueDate`, `returnDate`, `fineAmount`, `updatedAt` | `status` is the `BorrowStatus` enum (REQUESTED, APPROVED, BORROWED, RETURNED, OVERDUE, CANCELLED). Title and author are snapshots. Indexed on `(userId, status)`, `status` and `bookId` |
 | `Space` | `id`, `name` (unique), `kind`, `seats`, `floor`, `features` | Seeded study rooms |
 | `Booking` | `id`, `userId`, `spaceId`, `date`, `startTime`, `endTime`, `status`, timestamps | `date` is a `@db.Date`. Times are `HH:MM` strings. `status` is the `BookingStatus` enum (CONFIRMED, CANCELLED). Indexed on `(spaceId, date, status)` for the overlap check |
@@ -313,7 +360,7 @@ The same setup, plus the Jest suites and a Postman run against the live API.
 
 ## API Endpoints
 
-All routes live at the root with no global prefix. Write routes require `Authorization: Bearer <token>` from a `LIBRARIAN` account.
+All routes live at the root with no global prefix. Catalog write routes require `Authorization: Bearer <token>` from a `LIBRARIAN` account. The live base URL is `https://lib-management-system-api.onrender.com`.
 
 | Method | Route | Access | Description |
 |---|---|---|---|
@@ -327,6 +374,8 @@ All routes live at the root with no global prefix. Write routes require `Authori
 | DELETE | `/genres/:id` | Librarian | Delete a genre. Blocked with `409` while it still has books |
 | GET | `/books` | Public | List books. Query: `genreId`, `search`, `sortBy` (`title` or `author`, default `title`), `sortOrder` (`asc` or `desc`, default `asc`), `page` (default 1), `limit` (default 10, max 100). Ties always break on `id` so pages never overlap |
 | GET | `/books/:id` | Public | Get one book with its genre and its reviews, newest first. Each review carries only the reviewer `name` |
+| POST | `/books/:id/reviews` | Signed in | Review a book. Body `{ rating, comment? }` with `rating` 1 to 5 and `comment` up to 1000 characters. `404` unknown book, `409` when you already reviewed it |
+| DELETE | `/reviews/:id` | Author or Librarian | Delete a review. Anyone else gets `403` |
 | POST | `/books` | Librarian | Create a book. `availableCopies` starts equal to `totalCopies` |
 | PATCH | `/books/:id` | Librarian | Update a book. Changing `totalCopies` shifts `availableCopies` by the same amount |
 | DELETE | `/books/:id` | Librarian | Delete a book. Blocked with `409` while it has reviews or borrow records |
@@ -337,6 +386,7 @@ All routes live at the root with no global prefix. Write routes require `Authori
 | PATCH | `/admin/borrow-requests/:id` | Librarian | Move a request along the lifecycle. Body `{ status, loanDays? }`. Illegal moves are `409` |
 | GET | `/spaces` | Public | List the study rooms |
 | POST | `/bookings` | Signed in | Book a room. Body `{ spaceId, date, startTime, endTime }`. `409` on overlap, `400` on rule violations, `404` unknown room |
+| GET | `/bookings/availability` | Public | Booked time ranges for one room and week. Query: `spaceId`, `weekStart` (`YYYY-MM-DD`). Returns `{ spaceId, weekStart, weekEnd, slots: [{ date, startTime, endTime }] }` and no personal data |
 | GET | `/bookings` | Signed in | The caller's own bookings with the room |
 | PATCH | `/bookings/:id/cancel` | Signed in | Cancel your own booking. `409` when already cancelled |
 | GET | `/admin/bookings` | Librarian | Every booking with the room and the patron |
@@ -363,13 +413,15 @@ The important directories, with files left out except the root files. The comple
 library-management-system/
 |
 |-- .gitignore                         Ignored paths: env files, build output and dependencies
+|-- CONTRIBUTIONS.md                   Solo contribution log for Weeks 1 to 6
+|-- DEPLOYMENT.md                      Render and Vercel steps, environment variables and issue log
 |-- LICENSE                            MIT license
 |-- README.md                          This file
 |
 |-- api/                               NestJS 12 application with its own package.json
 |   |-- prisma/                        schema.prisma and the idempotent seed.ts
 |   |   +-- migrations/                Ordered SQL migrations and the lock file
-|   |-- src/                           Application code, one folder per feature module
+|   |-- src/                           Application code, one folder per feature module, plus app.setup.ts (validation and CORS shared with the tests)
 |   |   |-- auth/                      Register, login, JWT strategy and role guards
 |   |   |-- bookings/                  Study spaces, conflict checked bookings and time rules
 |   |   |-- books/                     Book CRUD, search, filters and pagination
@@ -377,15 +429,17 @@ library-management-system/
 |   |   |-- common/                    Shared pipes and transforms
 |   |   |-- genres/                    Genre CRUD with slugs
 |   |   |-- prisma/                    PrismaService and the error helper
+|   |-- reviews/                   One review per reader, with delete rights
 |   |   +-- users/                     Profile route and the password free select
-|   +-- test/                          End-to-end test and its Jest config
+|   +-- test/                          Supertest e2e suites, the in memory FakePrisma and the Jest config
 |
 |-- client/                            React 19, Vite and Tailwind v4 single page app
+|   |-- vercel.json                    Single page app rewrite so deep links survive a refresh
 |   |-- public/                        Static assets such as the favicon
 |   +-- src/                           React source, one folder per concern
 |       |-- components/                Reusable UI: navigation, forms, cards and admin lists
 |       |-- context/                   Auth and reading list state
-|       |-- lib/                       API client, storage, validation and booking rules
+|       |-- lib/                       API client, storage, validation, booking, review and calendar helpers
 |       +-- pages/                     One component per route
 |
 +-- docs/                              ARCHITECTURE.md and the Postman collection
@@ -438,7 +492,7 @@ npx prisma generate
 npx prisma migrate dev
 ```
 
-The Week 5 migration is named `add_borrows_and_bookings`. Use `npx prisma migrate deploy` instead on a shared or production database.
+The latest migration is `add_review_unique_per_reader`. Use `npx prisma migrate deploy` instead on a shared or production database.
 
 ### 6. Seed the database
 
@@ -461,9 +515,10 @@ The API is available at `http://localhost:3000`.
 ```bash
 npm run build
 npm test
+npm run test:e2e
 ```
 
-`npm test` runs the unit and HTTP level suites against a mocked database, so it needs no connection.
+`npm test` runs the unit and HTTP level suites against a mocked database. `npm run test:e2e` runs the Supertest suites against an in memory fake, so neither needs a connection or touches real data.
 
 ### 9. Run the client
 
@@ -487,7 +542,8 @@ The catalog is available at `http://localhost:5173`. The API must be running on 
 | `DATABASE_URL` | Yes | PostgreSQL connection string used by the running API (pooled) |
 | `DIRECT_URL` | Yes | Direct or session-mode connection string used by Prisma migrations |
 | `JWT_SECRET` | Yes | Secret that signs and verifies tokens. The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` |
-| `PORT` | No | HTTP port. Defaults to `3000` |
+| `PORT` | No | HTTP port. Defaults to `3000`. Render sets it for you |
+| `CLIENT_ORIGIN` | Production | Comma separated web origins allowed to call the API, for example `https://lib-management-system-client.vercel.app`. Unset allows every origin, which is for local development only |
 | `SEED_LIBRARIAN_PASSWORD` | Production seed only | Overrides the development librarian password |
 | `SEED_PATRON_PASSWORD` | Production seed only | Overrides the development patron password |
 
@@ -497,7 +553,7 @@ Client variable, set in `client/.env` (Git-ignored) with `client/.env.example` a
 
 | Variable | Required | Description |
 |---|---|---|
-| `VITE_API_URL` | Yes | Base URL of the NestJS API, for example `http://localhost:3000`. Only this value changes between local and production |
+| `VITE_API_URL` | Yes | Base URL of the NestJS API, for example `http://localhost:3000`. Only this value changes between local and production. On Vercel it is `https://lib-management-system-api.onrender.com` |
 
 ### Seeded test accounts
 
@@ -514,11 +570,13 @@ These passwords are for local development only. When `NODE_ENV=production` the s
 
 1. Import `docs/postman_collection.json`.
 2. Start the API and seed the database.
-3. Run the folders in order: Health, Auth, Users, Genres, Books, Spaces and Bookings then Borrow Requests. Login requests store the tokens and create requests store the ids that later requests use.
+3. Run the folders in order: Health, Auth, Users, Genres, Books, Reviews, Spaces and Bookings then Borrow Requests. Login requests store the tokens and create requests store the ids that later requests use.
 
 Each request carries test scripts that assert the status code and the main security properties, for example that a patron receives `403` on a write route and that no response contains a password.
 
 The Week 5 folders assert the overlap `409`, the back to back booking that is allowed, each validation `400`, ownership `404`, the full borrow lifecycle with the stock arithmetic before and after plus the rule that a client supplied `fineAmount` is ignored. The booking date is generated in a pre-request script so reruns never meet old data. Both folders clean up after themselves.
+
+The Week 6 additions cover the Reviews folder (create, `409` duplicate, validation, ownership and librarian delete) and the public availability requests, bringing the collection to 106 requests. To run it against the live API set the `baseUrl` collection variable to `https://lib-management-system-api.onrender.com`.
 
 The login route allows 5 requests per minute. Re-running the whole collection within a minute can return `429`, which is the rate limiter working as intended.
 
