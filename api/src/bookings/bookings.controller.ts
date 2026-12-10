@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { ParseIdPipe } from '../common/parse-id.pipe';
 import { BookingsService } from './bookings.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { QueryAvailabilityDto } from './dto/query-availability.dto';
 
 // The room list is public so the booking form can render before sign in
 @Controller('spaces')
@@ -25,6 +27,18 @@ export class SpacesController {
   @Get()
   findAll() {
     return this.bookings.findSpaces();
+  }
+}
+
+// Public like the room list: it returns booked time ranges only and nothing about who
+// holds them. Declared before BookingsController so the path is never read as an id
+@Controller('bookings')
+export class BookingAvailabilityController {
+  constructor(private readonly bookings: BookingsService) {}
+
+  @Get('availability')
+  availability(@Query() query: QueryAvailabilityDto) {
+    return this.bookings.findAvailability(query);
   }
 }
 

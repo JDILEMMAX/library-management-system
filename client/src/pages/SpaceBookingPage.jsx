@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import axios from 'axios'
 import {
   AlertCircle,
@@ -17,6 +17,7 @@ import {
 import BookingHistory from '../components/BookingHistory'
 import FormField from '../components/FormField'
 import StatusBadge from '../components/StatusBadge'
+import WeeklyCalendar from '../components/WeeklyCalendar'
 import { useAuth } from '../context/AuthContext'
 import { API_URL, apiMessage, authConfig } from '../lib/api'
 import {
@@ -28,6 +29,7 @@ import {
   getDuration,
   validateBooking,
 } from '../lib/booking'
+import { mondayOf } from '../lib/calendar'
 import { useResource } from '../lib/useResource'
 
 const EMPTY_FORM = { spaceId: '', date: '', startTime: '', endTime: '' }
@@ -180,6 +182,7 @@ export default function SpaceBookingPage() {
   const spacesResource = useResource('/spaces')
   const history = useResource('/bookings', token)
   const spaces = spacesResource.data ?? []
+  const formRef = useRef(null)
 
   const [form, setForm] = useState(EMPTY_FORM)
   const [touched, setTouched] = useState({})
@@ -189,12 +192,17 @@ export default function SpaceBookingPage() {
 
   const now = new Date()
   const today = formatLocalDate(now)
+  const [weekStart, setWeekStart] = useState(() => mondayOf(today))
   const lastDay = new Date(now)
   lastDay.setDate(lastDay.getDate() + MAX_DAYS_AHEAD)
 
   const errors = validateBooking(form, now, spaces)
   const errorFor = (field) => (touched[field] ? errors[field] : undefined)
   const space = spaces.find((item) => String(item.id) === form.spaceId)
+  // Public route, so no token. Idle until a room is chosen
+  const availability = useResource(
+    space ? `/bookings/availability?spaceId=${space.id}&weekStart=${weekStart}` : null,
+  )
   const duration = getDuration(form)
 
   // One handler for every field, keyed by the input name
@@ -202,6 +210,17 @@ export default function SpaceBookingPage() {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
     setFailure(null)
+    // Choosing a date in the form brings its week into the calendar
+    if (name === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) setWeekStart(mondayOf(value))
+  }
+
+  // A click on an open calendar slot fills the form and scrolls it into view
+  const handlePick = (slot) => {
+    setForm((current) => ({ ...current, ...slot }))
+    setTouched({})
+    setFailure(null)
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    formRef.current?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' })
   }
 
   const handleBlur = (event) => {
@@ -231,6 +250,7 @@ export default function SpaceBookingPage() {
       )
       setConfirmed(data)
       history.reload()
+      availability.reload()
     } catch (error) {
       if (error.response?.status === 401) {
         // The token was rejected, so drop the session and let the route guard take over
@@ -238,6 +258,8 @@ export default function SpaceBookingPage() {
         return
       }
       setFailure({ status: error.response?.status ?? null, message: apiMessage(error) })
+      // Someone else may have just taken the slot, so show the grid as it is now
+      if (error.response?.status === 409) availability.reload()
     } finally {
       setSubmitting(false)
     }
@@ -272,6 +294,7 @@ export default function SpaceBookingPage() {
 
           <div className="grid gap-6 lg:grid-cols-[1fr_22rem] lg:items-start">
             <form
+              ref={formRef}
               onSubmit={handleSubmit}
               noValidate
               aria-label="Space booking"
@@ -406,6 +429,18 @@ export default function SpaceBookingPage() {
             </aside>
           </div>
         </div>
+      )}
+
+      {!confirmed && (
+        <WeeklyCalendar
+          space={space}
+          weekStart={weekStart}
+          availability={availability}
+          selection={form}
+          onWeekChange={setWeekStart}
+          onPick={handlePick}
+          now={now}
+        />
       )}
 
       <BookingHistory
