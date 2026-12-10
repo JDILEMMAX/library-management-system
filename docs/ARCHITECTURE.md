@@ -6,12 +6,15 @@ The full technical reference for the Library Management System. The root [README
 
 1. [Borrow lifecycle at a glance](#borrow-lifecycle-at-a-glance)
 2. [Booking conflict sequence](#booking-conflict-sequence)
-3. [Transactional core](#transactional-core)
-4. [Persistence and pooling](#persistence-and-pooling)
-5. [Client component composition](#client-component-composition)
-6. [Client state architecture](#client-state-architecture)
-7. [Client data flow decisions](#client-data-flow-decisions)
-8. [Repository tree](#repository-tree)
+3. [Weekly calendar data flow](#weekly-calendar-data-flow)
+4. [Review rules](#review-rules)
+5. [Transactional core](#transactional-core)
+6. [Persistence and pooling](#persistence-and-pooling)
+7. [Test architecture](#test-architecture)
+8. [Client component composition](#client-component-composition)
+9. [Client state architecture](#client-state-architecture)
+10. [Client data flow decisions](#client-data-flow-decisions)
+11. [Repository tree](#repository-tree)
 
 ---
 
@@ -59,6 +62,67 @@ sequenceDiagram
     S-->>B: 409 Conflict naming the 14:00 to 15:00 slot
 ```
 
+## Weekly calendar data flow
+
+The calendar on `/bookings` is a view over one public read. It never writes: a click only fills the same form, so the conflict check and the advisory lock above stay the single source of truth.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as SpaceBookingPage
+    participant C as WeeklyCalendar
+    participant S as BookingsService
+    participant DB as PostgreSQL
+
+    P->>S: GET /bookings/availability (spaceId, weekStart)
+    S->>DB: confirmed bookings of that room from weekStart for 7 days, selecting only date, startTime and endTime
+    DB-->>S: rows
+    S-->>P: slots with no user id, name, email or booking id
+    P->>C: slots, chosen week and the form values
+    Note over C: buildDay marks every half hour open, booked, past or beyond the 60 day window
+    C-->>P: click on an open cell gives date, startTime and endTime
+    P->>P: fills the form and scrolls to it
+    P->>S: POST /bookings (overlap check and lock as before)
+    S-->>P: 201 or 409, then the grid reloads either way
+```
+
+- **Privacy by construction.** The service uses an explicit `select` of three columns, so even a future column on `Booking` cannot leak through this route. The route is public, like `GET /spaces`.
+- **The grid is conservative.** A half hour that any booked range touches counts as booked, so a click never suggests a slot the server would refuse. A 09:15 to 09:45 booking blocks both the 09:00 and the 09:30 cells.
+- **Suggested length.** A click proposes one hour and shortens it to stop at the next booked or closed cell. The patron can still edit the times in the form.
+- **Stale grids are harmless.** If someone books a slot after the grid loaded, the submit answers `409` with the clashing range and the grid reloads to show it.
+- **Week navigation** is limited to the 60 day booking window. Picking a date in the form moves the grid to that week.
+
+## Review rules
+
+One review per reader per book, enforced by a unique `(bookId, userId)` index so a double click or a race cannot create two rows. Reading reviews stays public through `GET /books/:id`, which exposes the reviewer name and nothing else.
+
+```mermaid
+flowchart TD
+    Post["POST /books/:id/reviews"] --> Auth{"Valid JWT"}
+    Auth -- no --> R401["401"]
+    Auth -- yes --> Body{"Integer rating 1 to 5 and comment up to 1000 characters"}
+    Body -- no --> R400["400"]
+    Body -- yes --> Book{"Book exists"}
+    Book -- no --> R404["404"]
+    Book -- yes --> Insert["INSERT with bookId from the route and userId from the token"]
+    Insert --> Unique{"Unique index on bookId and userId"}
+    Unique -- taken --> R409["409"]
+    Unique -- free --> R201["201 with the reviewer name only"]
+
+    Del["DELETE /reviews/:id"] --> Found{"Review exists"}
+    Found -- no --> D404["404"]
+    Found -- yes --> Owner{"Author or LIBRARIAN"}
+    Owner -- no --> D403["403"]
+    Owner -- yes --> D200["200"]
+
+    classDef ok fill:#064e3b,stroke:#10b981,color:#fff;
+    classDef bad fill:#4c0519,stroke:#f43f5e,color:#fff;
+    class R201,D200 ok;
+    class R401,R400,R404,R409,D404,D403 bad;
+```
+
+The client mirrors the rules before sending anything (`lib/reviews.js`): a rating is required and a comment is capped at 1000 characters. Posting or deleting edits the loaded book in place, so the average and the breakdown update without a reload.
+
 ---
 
 ## Transactional core
@@ -97,6 +161,38 @@ Booking rules (`bookings/booking-rules.ts`): open 08:00 to 20:00, 30 minutes to 
 
 ---
 
+## Test architecture
+
+Two layers, neither needs a database, a `.env` file or the internet.
+
+```mermaid
+flowchart LR
+    subgraph Unit ["npm test: 11 suites, 135 tests"]
+        Spec["*.spec.ts"] --> Svc["One service or pure function"]
+        Svc --> Mock[("PrismaService mock with jest.fn")]
+    end
+
+    subgraph E2E ["npm run test:e2e: 4 suites, 86 tests"]
+        ST["Supertest"] --> App["Real AppModule: throttler, JwtAuthGuard, RolesGuard, ValidationPipe, controllers, services"]
+        App --> Fake[("FakePrisma: in memory tables with filters, relations, unique keys and foreign keys")]
+    end
+
+    classDef store fill:#1e1b4b,stroke:#818cf8,color:#fff;
+    class Mock,Fake store;
+```
+
+| Layer | Where | What it proves |
+|---|---|---|
+| Unit | `api/src/**/*.spec.ts` | A service decision in isolation: fine maths, booking window rules, borrow transitions, review rules, availability shape and the role guard |
+| End to end | `api/test/*.e2e-spec.ts` | The whole request chain: `401` without a token, `403` for a patron on librarian routes, validation `400`, booking overlap `409`, the full borrow lifecycle with exact stock, fines from the server clock and one review per reader |
+
+- **One bootstrap for both worlds.** `src/app.setup.ts` (`configureApp`) holds the global `ValidationPipe` and CORS. `main.ts` and the e2e app factory both call it, so the tested chain is the one that runs in production.
+- **A fake with real semantics.** `test/support/fake-prisma.ts` honours `where` operators, `orderBy`, `select` and `include` projections, unique constraints (`P2002`) and foreign keys (`P2003`). The review duplicate rule and the ISBN rule are therefore exercised through the same error codes PostgreSQL produces.
+- **The tests bite.** Each risky rule was broken on purpose and the suite failed every time: the roles guard removed from a write route, the admin guard removed, the overlap test loosened from `<` to `<=`, the fine rounded down instead of up, the review ownership check removed and the duplicate review mapping removed.
+- **Known limit.** The fake runs one request at a time, so it cannot prove the advisory lock under real concurrency. That guarantee was verified against PostgreSQL with three parallel identical requests in Week 5 (one `201`, two `409`).
+
+---
+
 ## Client component composition
 
 ```
@@ -114,12 +210,16 @@ main.jsx                BrowserRouter wraps the app
           BookCardSkeleton  placeholders keyed skeleton-slot
           StateMessage  error and empty states
       BookDetail        GET /books/:id, reads the id with useParams(), SaveButton, reviews
+        ReviewsSection  rating summary, review form, review list with delete or moderate
+          Stars         read only stars with fractional fill
+          StarPicker    radio group of five interactive stars
       ReadingListPage   saved books with remove and a two step clear, BorrowButton per book
         BorrowRequestsPanel  GET /borrow-requests with StatusBadge, fine and cancel
       LoginPage         AuthLayout, FormField, PasswordField
       RegisterPage      AuthLayout, FormField, PasswordField, strength meter
       ProtectedRoute    guards SpaceBookingPage and, with role="LIBRARIAN", AdminPage
         SpaceBookingPage  GET /spaces, POST /bookings, conflict notice, confirmation panel
+          WeeklyCalendar  GET /bookings/availability, 7 day grid that pre-fills the form
           BookingHistory  GET /bookings with cancel
         AdminPage       stats, tabs and a refresh button
           AdminBorrowRequests  status filters, approve, mark borrowed, mark returned, decline
@@ -139,6 +239,8 @@ main.jsx                BrowserRouter wraps the app
 | Booking rules | `lib/booking.js` | The pure `validateBooking(form, now, spaces)` function. Rooms now come from `GET /spaces` |
 | Server data | `lib/useResource.js` | GET a path with an optional token. Keeps the last good data during a reload, aborts superseded requests and exposes `reload` |
 | Borrow helpers | `lib/borrow.js` | Open statuses, fine estimate for the late banner and due date wording |
+| Calendar helpers | `lib/calendar.js` | Pure functions: Monday of a week, the 24 half hour rows, `buildDay` classification and `suggestRange` for a click |
+| Review helpers | `lib/reviews.js` | `summarizeReviews` (average, count, per star tally) and `validateReview` mirroring the API rules |
 
 How the pieces fit together:
 
@@ -173,11 +275,13 @@ library-management-system/
 |
 |-- .gitignore
 |-- LICENSE
-|-- README.md                          This file
+|-- README.md                          Project overview and setup
+|-- CONTRIBUTIONS.md                   Solo contribution log for Weeks 1 to 6
+|-- DEPLOYMENT.md                      Render and Vercel steps, environment variables and issue log
 |
 |-- docs/
 |   |-- ARCHITECTURE.md                Deep dive: diagrams, component and transactional breakdowns and this tree
-|   |-- postman_collection.json        83 requests covering every endpoint with test scripts
+|   |-- postman_collection.json        106 requests covering every endpoint with test scripts
 |   +-- screenshots/                   Playwright verification captures
 |       |-- admin-bookings-desktop.png
 |       |-- admin-console-desktop.png
@@ -189,6 +293,9 @@ library-management-system/
 |       |-- bookings-desktop.png
 |       |-- bookings-mobile.png
 |       |-- borrow-requests-desktop.png
+|       |-- calendar-desktop.png
+|       |-- calendar-mobile.png
+|       |-- calendar-prefill-mobile.png
 |       |-- catalog-desktop.png
 |       |-- catalog-mobile.png
 |       |-- detail-desktop.png
@@ -199,7 +306,10 @@ library-management-system/
 |       |-- loading-skeleton-desktop.png
 |       |-- login-desktop.png
 |       |-- reading-list-desktop.png
-|       +-- register-mobile.png
+|       |-- register-mobile.png
+|       |-- reviews-desktop.png
+|       |-- reviews-form-mobile.png
+|       +-- reviews-summary-desktop.png
 |
 |-- client/                            React 19 + Vite + Tailwind v4 front end
 |   |-- .env.example                   VITE_API_URL template
@@ -223,11 +333,11 @@ library-management-system/
 |       |-- pages/
 |       |   |-- HomePage.jsx           Lifted filter state and catalog layout
 |       |   |-- AdminPage.jsx          Librarian console: stats, borrow requests and bookings
-|       |   |-- BookDetail.jsx         GET /books/:id detail view
+|       |   |-- BookDetail.jsx         GET /books/:id detail view with the reviews section
 |       |   |-- LoginPage.jsx          Controlled login form
 |       |   |-- RegisterPage.jsx       Controlled register form with strength meter
 |       |   |-- ReadingListPage.jsx    Saved books with borrow requests, remove and clear
-|       |   |-- SpaceBookingPage.jsx   Protected live booking form with conflict notice and history
+|       |   |-- SpaceBookingPage.jsx   Protected live booking form with conflict notice, history and the weekly calendar
 |       |   +-- NotFound.jsx
 |       |-- components/
 |       |   |-- AdminBookings.jsx      Librarian booking list with filters and cancel
@@ -237,6 +347,10 @@ library-management-system/
 |       |   |-- BorrowRequestsPanel.jsx The patron's own requests with status and fine
 |       |   |-- Navbar.jsx             Links, reading list badge, auth controls and phone tab bar
 |       |   |-- ProtectedRoute.jsx     Redirects to /login and can require a role
+|       |   |-- ReviewsSection.jsx     Rating summary, review form and review list with delete or moderate
+|       |   |-- StarPicker.jsx         Radio group of five interactive stars
+|       |   |-- Stars.jsx              Read only stars with fractional fill
+|       |   |-- WeeklyCalendar.jsx     7 day half hour availability grid for one room
 |       |   |-- MergeNotice.jsx        Toast for the guest list merge
 |       |   |-- SaveButton.jsx         Save to Reading List and Saved toggle
 |       |   |-- AuthLayout.jsx         Shell for the login and register pages
@@ -256,10 +370,12 @@ library-management-system/
 |           |-- api.js                 API base URL, auth config and error classification
 |           |-- book.js                Cover themes, availability and date helpers
 |           |-- booking.js             Booking validation
+|           |-- calendar.js            Week maths, half hour classification and click suggestions
 |           |-- borrow.js              Open statuses, fine estimate and due date wording
 |           |-- filters.js             Filter persistence and defaults
 |           |-- jwt.js                 Token decode, expiry check and storage
 |           |-- readingListStorage.js  Per owner list storage and guest merge
+|           |-- reviews.js             Rating summary maths and review validation
 |           |-- useResource.js         GET hook with abort and reload
 |           +-- validation.js          Login and register rules
 |
@@ -286,11 +402,14 @@ library-management-system/
     |       |   +-- migration.sql
     |       |-- 20261203145407_add_user_password_and_book_cover/
     |       |   +-- migration.sql
-    |       +-- 20261207114237_add_borrows_and_bookings/
-    |           +-- migration.sql
+    |       |-- 20261207114237_add_borrows_and_bookings/
+    |       |   +-- migration.sql
+    |       +-- 20261210120000_add_review_unique_per_reader/
+    |           +-- migration.sql          Unique index on (bookId, userId)
     |
     |-- src/
-    |   |-- main.ts                    Bootstrap: ValidationPipe and CORS
+    |   |-- main.ts                    Bootstrap: creates the app, applies configureApp and listens
+    |   |-- app.setup.ts               configureApp: ValidationPipe and CORS shared with the e2e tests
     |   |-- app.module.ts              Root module: config, throttler and feature modules
     |   |-- app.controller.ts          Root controller
     |   |-- app.service.ts             Root service
@@ -353,13 +472,22 @@ library-management-system/
     |   |
     |   |-- bookings/
     |   |   |-- bookings.module.ts
-    |   |   |-- bookings.controller.ts         Spaces, patron bookings and librarian bookings
-    |   |   |-- bookings.service.ts            Advisory lock, overlap check and cancel
+    |   |   |-- bookings.controller.ts         Spaces, public availability, patron bookings and librarian bookings
+    |   |   |-- bookings.service.ts            Advisory lock, overlap check, cancel and the availability feed
     |   |   |-- bookings.service.spec.ts
     |   |   |-- booking-rules.ts               Pure time window rules
     |   |   |-- booking-rules.spec.ts
     |   |   +-- dto/
-    |   |       +-- create-booking.dto.ts
+    |   |       |-- create-booking.dto.ts
+    |   |       +-- query-availability.dto.ts
+    |   |
+    |   |-- reviews/
+    |   |   |-- reviews.module.ts
+    |   |   |-- reviews.controller.ts          POST /books/:id/reviews and DELETE /reviews/:id
+    |   |   |-- reviews.service.ts             One review per reader, owner or librarian delete
+    |   |   |-- reviews.service.spec.ts
+    |   |   +-- dto/
+    |   |       +-- create-review.dto.ts
     |   |
     |   |-- common/
     |   |   |-- parse-id.pipe.ts       Positive 32-bit integer route param
@@ -371,6 +499,12 @@ library-management-system/
     |       +-- prisma-error.util.ts   Prisma error code helper
     |
     +-- test/
-        |-- app.e2e-spec.ts            End-to-end test (needs a live database)
-        +-- jest-e2e.json              E2E test configuration
+        |-- auth-and-roles.e2e-spec.ts     Register, login, tokens, 401 and 403 role boundaries, validation and rate limit
+        |-- bookings.e2e-spec.ts           Overlap 409, window rules, ownership and the availability feed
+        |-- borrow-requests.e2e-spec.ts    Lifecycle, stock arithmetic and server side fines
+        |-- reviews.e2e-spec.ts            One review per reader, rating validation and delete rights
+        |-- jest-e2e.json                  E2E test configuration
+        +-- support/
+            |-- fake-prisma.ts             In memory PrismaService replacement with real semantics
+            +-- test-app.ts                Builds the real AppModule on the fake and signs test tokens
 ```
