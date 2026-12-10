@@ -321,10 +321,33 @@ The same setup, plus the Jest suites and a Postman run against the live API.
 |---|---|---|
 | ![Calendar](docs/screenshots/calendar-desktop.png) | ![Calendar mobile](docs/screenshots/calendar-mobile.png) | ![Prefill mobile](docs/screenshots/calendar-prefill-mobile.png) |
 
+#### Live production audit
+
+The deployed client and API were driven with Playwright MCP at 1280px and 375px. Every flow below passed with zero CORS errors and no unexpected console errors. The only logged errors were the `409`, `403` and `401` responses provoked on purpose. The audit rows were removed afterwards. The full table is in [DEPLOYMENT.md](DEPLOYMENT.md#live-audit-results).
+
+| Area | Result |
+|---|---|
+| Deep link | `/books/7` and a reload on `/reading-list` load the app, so `vercel.json` works |
+| Catalog | Debounced search sends one request and the genre filter returns the right books |
+| Reviews | Post shows the average and the name, a duplicate answers `409` and delete answers `200` |
+| Booking | The calendar click pre-fills the form, the booking is confirmed and an overlap answers `409` |
+| Borrowing | Request, approve, borrow and return all work and the stock returns to normal |
+| Access | A patron is blocked from `/admin` and the API answers `403` |
+| CORS | Only the Vercel origin is allowed |
+
+| Live review | Live conflict notice | Live librarian console |
+|---|---|---|
+| ![Live review](docs/screenshots/live-reviews-desktop.png) | ![Live conflict](docs/screenshots/live-booking-conflict.png) | ![Live admin](docs/screenshots/live-admin-lifecycle.png) |
+
+| Live calendar on mobile |
+|---|
+| ![Live calendar mobile](docs/screenshots/live-calendar-mobile.png) |
+
 ### Known limitations
 
 - Overdue status is applied by a sweep when a list is requested, not by a scheduled job. A cron task would keep it current without traffic.
 - Fines are calculated and recorded but there is no payment flow and a librarian cannot waive one.
+- The seeded demo accounts, including the librarian, work on the live site so reviewers can sign in. Change their passwords in the database before real members use it.
 - Development and the live site share one Supabase project. A real deployment with members should use a separate production database.
 - Study rooms are seeded and read only. There is no admin screen for adding rooms.
 - Reading lists live in `localStorage` per browser. They are not synced to the backend, which was the optional stretch goal.

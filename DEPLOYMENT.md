@@ -139,8 +139,8 @@ Then walk the flows in a browser at `CLIENT_URL`:
 
 | Area | Symptom | Cause | Fix |
 |---|---|---|---|
-| Vercel | Refreshing or opening `/books/7` directly returned `404 NOT_FOUND` while the home page loaded | Vercel looked for a file at that path and the app is a single page app with client side routes | Added `client/vercel.json` with a rewrite of `/(.*)` to `/index.html` |
-| CORS | The live API answered `Access-Control-Allow-Origin: *` to a request from an unrelated origin | `enableCors()` had no allow list, so every origin was accepted | `configureApp` now restricts CORS to `CLIENT_ORIGIN`. The variable is set on Render after this change is merged |
+| Vercel | Refreshing or opening `/books/7` directly returned `404 NOT_FOUND` while the home page loaded | Vercel looked for a file at that path and the app is a single page app with client side routes | Added `client/vercel.json` with a rewrite of `/(.*)` to `/index.html`. Verified live: `/books/7`, `/admin` and a reload on `/reading-list` all load the app |
+| CORS | The live API answered `Access-Control-Allow-Origin: *` to a request from an unrelated origin | `enableCors()` had no allow list, so every origin was accepted | `configureApp` now restricts CORS to `CLIENT_ORIGIN`, which is set on Render. Verified live: an unrelated origin gets no CORS header and the Vercel origin is allowed, including the preflight |
 | Database | A new empty database would have needed the seed | Production reuses the Supabase project that already holds the seeded genres, books, rooms and accounts | No second seed was needed. The migrations are applied by the start command and the seed is idempotent, so it never overwrites a password if it is ever re-run |
 
 ### Reusing the seeded Supabase database
@@ -154,4 +154,25 @@ The API on Render points `DATABASE_URL` and `DIRECT_URL` at the same Supabase pr
 | 2026-12-10 | API running on Render from `api/` with the build and start commands above | Live. `GET /`, `GET /spaces` and `GET /books` answer `200` and `GET /users/profile` answers `401` without a token |
 | 2026-12-10 | Client running on Vercel from `client/` with `VITE_API_URL` set | Live. The home page answers `200` |
 | 2026-12-10 | Command line probe before the production hardening change | Deep link `404` and open CORS found. Both are addressed by the changes above |
-| After merge | Set `CLIENT_ORIGIN` on Render, then audit the live site in a browser | Recorded in the final audit |
+| 2026-12-10 | Production hardening PR merged and `CLIENT_ORIGIN` set on Render | Deep links load and CORS answers only the Vercel origin |
+| 2026-12-10 | Live browser audit with Playwright at 1280px and 375px | Everything in the table below passed with no unexpected console errors |
+| 2026-12-10 | Cleanup of the audit rows | The database is back to its seeded baseline: 2 users, 5 genres, 16 books, 5 rooms, 0 reviews, 0 bookings and 0 borrow requests |
+
+### Live audit results
+
+| Check | Result |
+|---|---|
+| Catalog and deep link | 12 cards and "16 titles" load. A direct open of `/books/7` renders the book with no `404` |
+| Search and genre filter | Typing "hobbit" sent one request (`search=hobbit`) and showed 1 card. The Fantasy pill sent `genreId=3` and showed 4 cards |
+| Login | The seeded patron and librarian accounts both sign in on the live site |
+| Reviews | An empty submit asks for a rating and the error clears once a star is chosen. A 4 star review shows 4.0 with the reviewer name, a second post answers `409` and delete answers `200` |
+| Reading list | Saving a book persists in `reading-list:user:2` across a full reload of `/reading-list` |
+| Weekly calendar and booking | Room A shows 08:00 to 20:00 half hour cells. A click pre-fills room, date and start time. The booking is confirmed and its cells turn to "booked" |
+| Overlap | A 14:30 to 15:30 request over a 14:00 to 15:00 booking answers `409` and the page shows "That slot is already taken" |
+| Availability privacy | The raw feed holds only `date`, `startTime` and `endTime` |
+| Borrow lifecycle | The patron request answers `201`. The librarian approves, marks borrowed and marks returned (each `200`) and the fine is 0.00 |
+| Access control | A patron on `/admin` sees "Librarian access only" with no Admin link. `/admin/*` answers `403` to the patron and `401` without a token |
+| CORS and headers | An unrelated origin gets no `Access-Control-Allow-Origin`. The Vercel origin gets it and so does its preflight. The client is served over HTTPS with HSTS |
+| Console and network | 0 CORS errors. The only console errors were the `409`, `403` and `401` responses provoked on purpose |
+| Responsive | `/`, `/books/7`, `/bookings` and `/admin` have no horizontal overflow at 375px |
+
