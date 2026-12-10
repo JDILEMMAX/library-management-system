@@ -7,15 +7,14 @@ import {
   Calendar,
   Hash,
   Layers,
-  MessageSquareText,
   RefreshCw,
   ServerCrash,
-  Star,
   Tag,
   WifiOff,
 } from 'lucide-react'
 import AvailabilityPill from '../components/AvailabilityPill'
 import BookCover from '../components/BookCover'
+import ReviewsSection from '../components/ReviewsSection'
 import SaveButton from '../components/SaveButton'
 import StateMessage from '../components/StateMessage'
 import { API_URL, describeError } from '../lib/api'
@@ -68,74 +67,6 @@ function Stat({ icon: Icon, label, value, mono = false }) {
   )
 }
 
-function Stars({ rating }) {
-  return (
-    <div className="flex gap-0.5" role="img" aria-label={`${rating} out of 5 stars`}>
-      {[1, 2, 3, 4, 5].map((value) => (
-        <Star
-          key={value}
-          className={`size-4 ${value <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-700'}`}
-          aria-hidden="true"
-        />
-      ))}
-    </div>
-  )
-}
-
-function Reviews({ reviews }) {
-  const average =
-    reviews.length > 0
-      ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length
-      : 0
-
-  return (
-    <section aria-labelledby="reviews-heading" className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h2 id="reviews-heading" className="text-2xl font-semibold">
-          Reader reviews
-        </h2>
-        {reviews.length > 0 && (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
-            <Stars rating={Math.round(average)} />
-            <span className="font-mono text-slate-300">{average.toFixed(1)}</span>
-            <span>
-              ({reviews.length} {reviews.length === 1 ? 'review' : 'reviews'})
-            </span>
-          </div>
-        )}
-      </div>
-
-      {reviews.length === 0 ? (
-        <div className="glass-inset flex items-center gap-3 rounded-2xl p-5 text-sm text-slate-400">
-          <MessageSquareText className="size-5 text-slate-600" aria-hidden="true" />
-          No reviews yet for this title.
-        </div>
-      ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
-          {reviews.map((review) => (
-            <li key={review.id} className="glass rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-3">
-                <Stars rating={review.rating} />
-                <time className="text-xs text-slate-500" dateTime={review.createdAt}>
-                  {formatDate(review.createdAt)}
-                </time>
-              </div>
-              {review.comment && (
-                <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                  {review.comment}
-                </p>
-              )}
-              <p className="mt-3 text-xs font-semibold text-slate-500">
-                {review.user?.name ?? 'Anonymous reader'}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
 export default function BookDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -144,6 +75,18 @@ export default function BookDetail() {
   const [result, setResult] = useState({ key: null, book: null, error: null })
 
   const requestKey = `${id}:${attempt}`
+
+  // A posted or deleted review edits the loaded book in place, so the page never
+  // flashes back to the skeleton and the average updates at once
+  const changeReviews = (update) =>
+    setResult((current) =>
+      current.book
+        ? { ...current, book: { ...current.book, reviews: update(current.book.reviews ?? []) } }
+        : current,
+    )
+  const addReview = (review) => changeReviews((list) => [review, ...list])
+  const removeReview = (reviewId) =>
+    changeReviews((list) => list.filter((review) => review.id !== reviewId))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -316,7 +259,13 @@ export default function BookDetail() {
           </div>
         </div>
 
-        <Reviews reviews={reviews} />
+        <ReviewsSection
+          bookId={book.id}
+          bookTitle={book.title}
+          reviews={reviews}
+          onCreated={addReview}
+          onDeleted={removeReview}
+        />
       </article>
     )
   }

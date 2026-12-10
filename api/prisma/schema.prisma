@@ -73,6 +73,10 @@ model Review {
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // One review per reader per book, enforced by the database so a double
+  // click or a race can never produce two rows
+  @@unique([bookId, userId])
 }
 
 // A borrow request is a historical record, so the title and author are copied
