@@ -172,7 +172,7 @@ flowchart LR
         Svc --> Mock[("PrismaService mock with jest.fn")]
     end
 
-    subgraph E2E ["npm run test:e2e: 4 suites, 86 tests"]
+    subgraph E2E ["npm run test:e2e: 5 suites, 90 tests"]
         ST["Supertest"] --> App["Real AppModule: throttler, JwtAuthGuard, RolesGuard, ValidationPipe, controllers, services"]
         App --> Fake[("FakePrisma: in memory tables with filters, relations, unique keys and foreign keys")]
     end
@@ -186,7 +186,7 @@ flowchart LR
 | Unit | `api/src/**/*.spec.ts` | A service decision in isolation: fine maths, booking window rules, borrow transitions, review rules, availability shape and the role guard |
 | End to end | `api/test/*.e2e-spec.ts` | The whole request chain: `401` without a token, `403` for a patron on librarian routes, validation `400`, booking overlap `409`, the full borrow lifecycle with exact stock, fines from the server clock and one review per reader |
 
-- **One bootstrap for both worlds.** `src/app.setup.ts` (`configureApp`) holds the global `ValidationPipe` and CORS. `main.ts` and the e2e app factory both call it, so the tested chain is the one that runs in production.
+- **One bootstrap for both worlds.** `src/app.setup.ts` (`configureApp`) holds the global `ValidationPipe` and CORS, restricted to the origins in `CLIENT_ORIGIN` when it is set. `main.ts` and the e2e app factory both call it, so the tested chain is the one that runs in production.
 - **A fake with real semantics.** `test/support/fake-prisma.ts` honours `where` operators, `orderBy`, `select` and `include` projections, unique constraints (`P2002`) and foreign keys (`P2003`). The review duplicate rule and the ISBN rule are therefore exercised through the same error codes PostgreSQL produces.
 - **The tests bite.** Each risky rule was broken on purpose and the suite failed every time: the roles guard removed from a write route, the admin guard removed, the overlap test loosened from `<` to `<=`, the fine rounded down instead of up, the review ownership check removed and the duplicate review mapping removed.
 - **Known limit.** The fake runs one request at a time, so it cannot prove the advisory lock under real concurrency. That guarantee was verified against PostgreSQL with three parallel identical requests in Week 5 (one `201`, two `409`).
@@ -320,6 +320,7 @@ library-management-system/
 |   |-- package.json                   Dependencies and scripts
 |   |-- package-lock.json              Lockfile
 |   |-- tailwind.config.js             Obsidian palette, fonts, shadows and animations
+|   |-- vercel.json                    Single page app rewrite so deep links survive a refresh
 |   |-- vite.config.js                 React and Tailwind plugins
 |   |-- public/
 |   |   +-- favicon.svg
@@ -503,6 +504,7 @@ library-management-system/
         |-- bookings.e2e-spec.ts           Overlap 409, window rules, ownership and the availability feed
         |-- borrow-requests.e2e-spec.ts    Lifecycle, stock arithmetic and server side fines
         |-- reviews.e2e-spec.ts            One review per reader, rating validation and delete rights
+        |-- cors.e2e-spec.ts               CLIENT_ORIGIN allow list, several origins and preflight
         |-- jest-e2e.json                  E2E test configuration
         +-- support/
             |-- fake-prisma.ts             In memory PrismaService replacement with real semantics
