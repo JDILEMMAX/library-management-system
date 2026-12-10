@@ -6,13 +6,16 @@ import {
 } from '@nestjs/common';
 import { BookingStatus, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { validateBookingWindow } from './booking-rules';
+import { isCalendarDate, validateBookingWindow } from './booking-rules';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { QueryAvailabilityDto } from './dto/query-availability.dto';
 
 // Namespace for the per-space advisory lock, so it cannot collide with other lock users
 const SPACE_LOCK_NAMESPACE = 5001;
 const MAX_LIST = 200;
 const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_DAYS = 7;
 
 const spaceSummary = {
   select: { id: true, name: true, kind: true, floor: true, seats: true },
@@ -88,6 +91,45 @@ export class BookingsService {
     return present(booking);
   }
 
+  /**
+   * The booked slots of one room across seven days, for the weekly calendar.
+   * Only the day and the time range leave the service: no user id, no name,
+   * no booking id. That is all a visitor needs to see what is still free
+   */
+  async findAvailability({ spaceId, weekStart }: QueryAvailabilityDto) {
+    if (!isCalendarDate(weekStart)) {
+      throw new BadRequestException('weekStart must be a real calendar date');
+    }
+    const space = await this.prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { id: true },
+    });
+    if (!space) {
+      throw new NotFoundException(`Space ${spaceId} not found`);
+    }
+
+    const start = new Date(`${weekStart}T00:00:00.000Z`);
+    const end = new Date(start.getTime() + (WEEK_DAYS - 1) * DAY_MS);
+
+    const booked = await this.prisma.booking.findMany({
+      where: {
+        spaceId,
+        status: BookingStatus.CONFIRMED,
+        date: { gte: start, lte: end },
+      },
+      // An explicit allowlist keeps personal data out even if the model grows
+      select: { date: true, startTime: true, endTime: true },
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+    });
+
+    return {
+      spaceId,
+      weekStart,
+      weekEnd: end.toISOString().slice(0, 10),
+      slots: booked.map(present),
+    };
+  }
+
   async findMine(userId: number) {
     const bookings = await this.prisma.booking.findMany({
       where: { userId },
@@ -111,7 +153,8 @@ export class BookingsService {
   async cancel(id: number, actor: { userId: number; role: Role }) {
     const booking = await this.prisma.booking.findUnique({ where: { id } });
     const allowed =
-      booking && (actor.role === Role.LIBRARIAN || booking.userId === actor.userId);
+      booking &&
+      (actor.role === Role.LIBRARIAN || booking.userId === actor.userId);
     // Someone else's booking looks missing, so ids reveal nothing
     if (!booking || !allowed) {
       throw new NotFoundException(`Booking ${id} not found`);
