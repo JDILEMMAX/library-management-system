@@ -31,7 +31,7 @@ I followed the team workflow on a one person team: short lived `feature/*` branc
 | [#2](https://github.com/JDILEMMAX/library-management-system/pull/2) | `feature/weekly-booking-calendar` | I implemented `GET /bookings/availability`, a public feed that returns booked time ranges with no personal data. I built the 7 day half hour grid on `SpaceBookingPage` that pre-fills the booking form |
 | [#3](https://github.com/JDILEMMAX/library-management-system/pull/3) | `feature/capstone-tests-and-docs` | I wrote the Supertest end to end suites on an in memory database and the review unit tests. I extended the Postman collection to 106 requests and updated the architecture document. I also wrote this file and `DEPLOYMENT.md` |
 | [#4](https://github.com/JDILEMMAX/library-management-system/pull/4) | `feature/capstone-finalize` | I deployed the API to Render and the client to Vercel. I restricted CORS to the client origin with `CLIENT_ORIGIN` and added the `vercel.json` rewrite. I updated the README with the live URLs and UN SDG 4 alignment and completed the deployment notes |
-| #5 | `feature/live-audit-docs` | I audited the live site in a browser, cleaned up the test rows and recorded the results in `DEPLOYMENT.md` and the README |
+| [#5](https://github.com/JDILEMMAX/library-management-system/pull/5) | `feature/live-audit-docs` | I audited the live site in a browser, cleaned up the test rows and recorded the results in `DEPLOYMENT.md` and the README |
 
 ### Decisions I made and would defend
 

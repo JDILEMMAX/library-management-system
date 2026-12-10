@@ -452,7 +452,7 @@ library-management-system/
 |   |   |-- common/                    Shared pipes and transforms
 |   |   |-- genres/                    Genre CRUD with slugs
 |   |   |-- prisma/                    PrismaService and the error helper
-|   |-- reviews/                   One review per reader, with delete rights
+|   |   |-- reviews/                   One review per reader, with delete rights
 |   |   +-- users/                     Profile route and the password free select
 |   +-- test/                          Supertest e2e suites, the in memory FakePrisma and the Jest config
 |
